@@ -64,9 +64,9 @@ The [guides](architecture.md) walk through each stage, and the
 ## Project status
 
 A roadmap, honest about what exists and what does not, lives in the
-repository README. Phases 0-3 (repository health, data, features, models and
-evaluation) are complete; the CLI, tracking, serving, and monitoring phases
-are planned. Significant design decisions are recorded as ADRs.
+repository README. Phases 0-4 (repository health, data, features, models and
+evaluation, CLI and pipeline orchestration) are complete; tracking, serving,
+and monitoring are planned. Significant design decisions are recorded as ADRs.
 
 ## Where to go next
 
@@ -74,4 +74,5 @@ are planned. Significant design decisions are recorded as ADRs.
 - [Data pipeline](data-pipeline.md) — sources, loaders, and validation.
 - [Feature engineering](feature-engineering.md) — the transform contract and leakage tests.
 - [Model comparison](model-comparison.md) — metrics, backtesting, and the benchmark.
+- [Command-line interface](cli.md) — the `forecastforge` console script.
 - [Development](development.md) — local setup, tooling, and conventions.

@@ -88,6 +88,7 @@ nav:
   - Feature engineering: feature-engineering.md
   - Model comparison: model-comparison.md
   - Benchmark results: assets/benchmark_results.md
+  - Command-line interface: cli.md
   - Development: development.md
   - Planned:
       - Serving: serving.md
@@ -103,5 +104,7 @@ nav:
       - Features: api/features.md
       - Models: api/models.md
       - Evaluation: api/evaluation.md
+      - Pipelines: api/pipelines.md
+      - CLI: api/cli.md
 
 copyright: Copyright &copy; 2026 ForecastForge contributors. MIT licensed.

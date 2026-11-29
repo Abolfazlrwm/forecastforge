@@ -23,7 +23,8 @@ are built and tested; tracking, serving, monitoring, and orchestration are not.
 | Tracking | `tracking` | Placeholder |
 | Serving | `serving` | Placeholder |
 | Monitoring | `monitoring` | Placeholder |
-| Orchestration | `pipelines` | Placeholder |
+| Orchestration | `pipelines` | Implemented |
+| Command line | `cli` | Implemented |
 
 The root [README](https://github.com/Abolfazlrwm/forecastforge/blob/main/README.md) carries the target-architecture diagram, with
 the implemented stages marked. Sections below will be filled in as each
@@ -54,6 +55,13 @@ remaining stage is designed.
   that perturb the future, truncate it, and hand the harness two deliberately
   cheating models. Metrics are pure functions of arrays so any reported number
   can be recomputed by hand.
+- **`pipelines`** composes implemented stages into one reproducible call. The
+  current pipeline is deliberately narrow: a synthetic series generated from a
+  seed, backtested by the walk-forward harness. Wider composition (features,
+  optional models) lands with the phases that own those integrations.
+- **`cli`** is a thin dispatcher over the subpackages: it parses arguments,
+  maps file suffixes to loaders, and reports failures as `error:` lines with
+  non-zero exit codes. It contains no data logic of its own.
 
 ## Planned Contents
 
