@@ -141,7 +141,8 @@ forecastforge/
 │       ├── tracking/          # Experiment tracking integration (planned)
 │       ├── serving/           # Inference API layer (planned)
 │       ├── monitoring/        # Runtime & model monitoring (planned)
-│       ├── pipelines/         # Pipeline orchestration (planned)
+│       ├── pipelines/         # Seed-to-backtest orchestration
+│       ├── cli/               # Console-script entry point
 │       └── schemas/           # Shared data/config schemas
 ├── tests/                     # Automated test suite (pytest)
 ├── docs/                      # Project documentation (also hosted on GitHub Pages)
@@ -154,7 +155,7 @@ forecastforge/
 │   ├── monitoring.md
 │   ├── api/                   # Generated API reference (mkdocstrings)
 │   └── adr/                   # Architectural Decision Records
-├── pipelines/                 # Pipeline/orchestration definitions (future)
+├── pipelines/                 # Orchestration definitions (see src/forecastforge/pipelines)
 ├── notebooks/                 # Exploratory notebooks (not for production code)
 ├── docker/                    # Container build contexts (placeholders)
 │   ├── app/Dockerfile
@@ -192,13 +193,14 @@ forecastforge/
 
 ## Current Status
 
-This repository is in the **model evaluation phase**. What exists
+This repository is in the **orchestration phase**. What exists
 today:
 
 - A `src`-layout Python package (`forecastforge`) with its full planned
   subpackage structure. The `core`, `schemas`, `data`, `features`, `models`,
-  and `evaluation` subpackages are implemented; `serving`, `monitoring`, and
-  `tracking` are stubbed and await future phases.
+  `evaluation`, `pipelines`, and `cli` subpackages are implemented;
+  `serving`, `monitoring`, and `tracking` are stubbed and await future
+  phases.
 - **Core exception hierarchy** (`forecastforge.core.errors`) and a
   **validated ``TimeSeries`` container** (`forecastforge.schemas`) with
   strict structural validation (sorted ``DatetimeIndex``, numeric/finite
@@ -395,8 +397,26 @@ What this demonstrates:
 - **Honest reporting**: the benchmark states its tolerance for calling
   something a win, and reports a tie as a tie.
 
-Everything beyond model evaluation (CLI, tracking, serving, containers,
-monitoring: phases 4–9) is planned and not yet implemented.
+### Command line
+
+The same stages run from a terminal through the `forecastforge` console
+script that ships with the package. Every command works offline; data and
+validation failures exit non-zero with an `error:` line, which makes them
+scriptable:
+
+```bash
+forecastforge generate --symbol SPY --seed 2024 --length 504 --output data/raw/spy.csv
+forecastforge validate data/raw/spy.csv
+forecastforge features data/raw/spy.csv
+forecastforge backtest data/raw/spy.csv --horizon 5 --initial-train 252 --step 5 --gap 1
+forecastforge pipeline --seed 3 --length 600 --initial-train 252 --models naive,drift
+```
+
+The full option reference lives in [docs/cli.md](docs/cli.md) and on the
+[documentation site](https://abolfazlrwm.github.io/forecastforge/cli/).
+
+Experiment tracking, a serving layer, containers, and monitoring (phases
+5–9) are planned and not yet implemented.
 
 ## Citing ForecastForge
 
@@ -464,7 +484,7 @@ for the extended development guide.
 | 1 | Data layer: schemas, validation, DataSource protocol, synthetic generator, file loaders, optional YFinance connector | ✅ Completed |
 | 2 | Feature engineering framework: `FeatureSet`, causal transforms, pipeline, leakage tests | ✅ Completed |
 | 3 | Models + evaluation framework: `Forecaster` interface, baselines, optional ETS/ARIMA/LightGBM, metrics, walk-forward backtester, benchmark | ✅ Completed |
-| 4 | CLI / pipeline orchestration | ⏳ Planned |
+| 4 | CLI / pipeline orchestration: `forecastforge` console script, seed-to-backtest `pipelines` module | ✅ Completed |
 | 5 | Experiment tracking & model registry integration | ⏳ Planned |
 | 6 | Serving layer / inference API | ⏳ Planned |
 | 7 | Containerized deployment & orchestration | ⏳ Planned |
@@ -473,7 +493,7 @@ for the extended development guide.
 
 This roadmap will evolve; significant architectural choices will be
 captured as ADRs under [`docs/adr/`](docs/adr/) as they are made.
-**Phases 0–3 are completed. Phases 4–9 are planned.**
+**Phases 0–4 are completed. Phases 5–9 are planned.**
 
 ## Contributing
 

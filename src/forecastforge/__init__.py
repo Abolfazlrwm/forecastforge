@@ -16,9 +16,11 @@ Implemented:
   * Evaluation: MAE, RMSE, sMAPE, MASE, directional accuracy, interval
     coverage, a leakage-safe walk-forward backtester, and a reproducible
     benchmark.
+  * Orchestration: a seed-to-backtest ``pipelines`` module and the
+    ``forecastforge`` console script (``info``, ``validate``, ``generate``,
+    ``features``, ``backtest``, ``pipeline``).
 
 Still planned:
-  * CLI and pipeline orchestration.
   * Experiment tracking, serving, monitoring, and containerised deployment.
 
 This module exposes package metadata so that the package is importable and
