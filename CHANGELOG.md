@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-26
+
+Phase 4: the orchestration layer. The library can now be driven end to end
+from a terminal, entirely offline.
+
+### Added
+
+- A `forecastforge` console script (declared under `[project.scripts]`, built
+  on argparse so no new dependency enters the core install) with six
+  subcommands: `info`, `validate`, `generate`, `features`, `backtest`, and
+  `pipeline`. Every command runs offline; data, file, and validation failures
+  print `error: ...` on stderr and exit 1, usage errors exit 2, and SIGPIPE
+  is restored so `forecastforge ... | head` exits quietly.
+- A `forecastforge.pipelines` module: `PipelineConfig` (a frozen pydantic
+  model), `build_models` (the shared baseline factory, so a model cannot be
+  paired with a mismatched horizon), and `run`, which generates a validated
+  synthetic series from a seed and walk-forward backtests the chosen
+  baselines in one deterministic call.
+- The CI and release wheel checks now run the console script from the
+  installed wheel, since a broken entry point otherwise fails only on user
+  machines.
+- `docs/cli.md` with the full command reference, and API reference pages for
+  the `cli` and `pipelines` modules.
+
+### Changed
+
+- The README, the docs index, and the architecture status table record the
+  `cli` and `pipelines` subpackages as implemented; the roadmap marks phase
+  4 complete. The package docstring no longer lists the CLI as planned.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added
@@ -221,7 +251,8 @@ community health files.
 - The Makefile and pre-commit config hardcoded a `python3.12` interpreter;
   both now detect the virtualenv interpreter and fall back to `python`.
 
-[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Abolfazlrwm/forecastforge/releases/tag/v0.1.0
