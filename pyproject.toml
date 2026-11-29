@@ -87,6 +87,9 @@ Repository = "https://github.com/Abolfazlrwm/forecastforge"
 Issues = "https://github.com/Abolfazlrwm/forecastforge/issues"
 Changelog = "https://github.com/Abolfazlrwm/forecastforge/blob/main/CHANGELOG.md"
 
+[project.scripts]
+forecastforge = "forecastforge.cli.main:main"
+
 [tool.hatch.build.targets.wheel]
 # The value must be the importable package directory, not the src root.
 # With "src", hatchling treats src/ as the package itself and archives the
