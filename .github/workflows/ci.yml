@@ -102,6 +102,11 @@ jobs:
           }
           print(f"wheel import OK: {forecastforge.__file__}")
           PY
+          # The console script must survive a non-editable install too: an
+          # entry point that points at a module outside the wheel would only
+          # fail on user machines.
+          /tmp/wheel-check/bin/forecastforge --version
+          /tmp/wheel-check/bin/forecastforge info | head -1
 
   # The optional forecasters are behind the `models` extra, and their tests
   # skip when the extra is absent — which is correct for a core install but

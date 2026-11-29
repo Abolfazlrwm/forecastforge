@@ -69,6 +69,8 @@ jobs:
           )
           print(f"wheel import OK: {forecastforge.__version__}")
           PY
+          # Same contract as CI: the console script must work from the wheel.
+          /tmp/release-check/bin/forecastforge --version
 
       - name: Extract the changelog section for this release
         # The release body comes from CHANGELOG.md, not a hand-written
