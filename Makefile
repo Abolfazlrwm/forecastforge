@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lint format typecheck test benchmark benchmark-fast docs-build docs-serve clean run-precommit
+.PHONY: help install lint format typecheck test demo benchmark benchmark-fast docs-build docs-serve clean run-precommit
 
 # Pick the interpreter automatically, but honor an explicit override.
 # On Windows the virtualenv lives at .venv/Scripts/python.exe; on POSIX it is
@@ -41,6 +41,19 @@ typecheck: ## Run MyPy static type checks in strict mode.
 
 test: ## Run the pytest suite with coverage.
 	$(PYTHON) -m pytest
+
+demo: ## Run the end-to-end offline demo through the CLI (writes data/demo/).
+	@set -e; mkdir -p data/demo; \
+	$(PYTHON) -m forecastforge.cli info; \
+	$(PYTHON) -m forecastforge.cli generate --symbol SPY --seed 2024 --length 504 \
+		--output data/demo/spy.csv; \
+	$(PYTHON) -m forecastforge.cli validate data/demo/spy.csv; \
+	$(PYTHON) -m forecastforge.cli features data/demo/spy.csv; \
+	$(PYTHON) -m forecastforge.cli backtest data/demo/spy.csv --horizon 5 --initial-train 252 \
+		--step 5 --gap 1 --models naive,seasonal_naive,drift; \
+	$(PYTHON) -m forecastforge.cli forecast data/demo/spy.csv --horizon 5 --models naive,drift \
+		--output data/demo/forecast.csv; \
+	echo "demo artifacts are in data/demo/"
 
 benchmark: ## Run the offline model benchmark and refresh docs/assets (needs .[models,viz]).
 	$(PYTHON) -m forecastforge.evaluation.benchmark

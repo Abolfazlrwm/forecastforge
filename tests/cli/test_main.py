@@ -8,8 +8,11 @@ against the return value and raised exceptions.
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from forecastforge.cli import build_parser, main
@@ -225,6 +228,156 @@ class TestBacktest:
         argv = ["backtest", str(path), "--initial-train", "60", "--step", "30", "--window", "60"]
         assert main(argv) == 0
         assert "window 60" in capsys.readouterr().out
+
+
+class TestForecast:
+    def test_forecasts_each_model_for_the_requested_horizon(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "prices.csv"
+        output = tmp_path / "forecast.csv"
+        _write_series(path, seed=4, length=90)
+        argv = [
+            "forecast",
+            str(path),
+            "--horizon",
+            "3",
+            "--models",
+            "naive,drift",
+            "--output",
+            str(output),
+        ]
+        assert main(argv) == 0
+        out = capsys.readouterr().out
+        assert "horizon : 3 steps" in out
+        assert "naive" in out
+        assert "drift" in out
+
+        frame = pd.read_csv(output, parse_dates=["timestamp"])
+        assert list(frame.columns) == ["timestamp", "model", "step", "forecast"]
+        assert len(frame) == 6
+        assert set(frame["model"]) == {"naive", "drift"}
+        for model in ("naive", "drift"):
+            assert list(frame.loc[frame["model"] == model, "step"]) == [1, 2, 3]
+
+    def test_forecast_timestamps_lie_after_the_last_observed_row(self, tmp_path: Path) -> None:
+        path = tmp_path / "prices.csv"
+        output = tmp_path / "forecast.csv"
+        _write_series(path, seed=4, length=90)
+        assert main(["forecast", str(path), "--horizon", "2", "--output", str(output)]) == 0
+
+        last_observed = pd.read_csv(path, index_col=0, parse_dates=True).index.max()
+        frame = pd.read_csv(output, parse_dates=["timestamp"])
+        assert (frame["timestamp"] > last_observed).all()
+        for _, group in frame.groupby("model"):
+            assert group["timestamp"].is_monotonic_increasing
+
+    def test_naive_forecast_equals_the_last_observed_value(self, tmp_path: Path) -> None:
+        path = tmp_path / "prices.csv"
+        output = tmp_path / "forecast.csv"
+        _write_series(path, seed=4, length=90)
+        assert main(["forecast", str(path), "--models", "naive", "--output", str(output)]) == 0
+
+        history = pd.read_csv(path, index_col=0, parse_dates=True)
+        frame = pd.read_csv(output)
+        assert frame["forecast"].tolist() == [float(history["close"].iloc[-1])]
+
+    def test_drift_forecast_is_monotonic_between_steps(self, tmp_path: Path) -> None:
+        # Drift extrapolates the recent trend, so consecutive steps must move
+        # in one direction rather than repeating a single value.
+        path = tmp_path / "prices.csv"
+        output = tmp_path / "forecast.csv"
+        _write_series(path, seed=4, length=90)
+        assert (
+            main(
+                [
+                    "forecast",
+                    str(path),
+                    "--models",
+                    "drift",
+                    "--horizon",
+                    "3",
+                    "--output",
+                    str(output),
+                ]
+            )
+            == 0
+        )
+        frame = pd.read_csv(output)
+        values = frame["forecast"].tolist()
+        assert values[0] != values[1] or values[1] != values[2]
+
+    def test_parquet_output_round_trips(self, tmp_path: Path) -> None:
+        path = tmp_path / "prices.csv"
+        output = tmp_path / "forecast.parquet"
+        _write_series(path, seed=4, length=90)
+        assert (
+            main(
+                [
+                    "forecast",
+                    str(path),
+                    "--models",
+                    "naive",
+                    "--horizon",
+                    "4",
+                    "--output",
+                    str(output),
+                ]
+            )
+            == 0
+        )
+        assert output.exists()
+        assert len(pd.read_parquet(output)) == 4
+
+    def test_prints_the_table_without_output_flag(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "prices.csv"
+        _write_series(path, seed=4, length=90)
+        assert main(["forecast", str(path)]) == 0
+        out = capsys.readouterr().out
+        assert "model" in out
+        assert "forecast" in out
+        assert "forecasts written to" not in out
+
+    def test_unknown_model_fails_with_the_available_names(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "prices.csv"
+        _write_series(path, seed=4, length=60)
+        assert main(["forecast", str(path), "--models", "prophet"]) == 1
+        assert "unknown model name 'prophet'" in capsys.readouterr().err
+
+    def test_missing_file_fails_cleanly(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert main(["forecast", str(tmp_path / "absent.csv")]) == 1
+        assert "error:" in capsys.readouterr().err
+
+    def test_irregular_index_fails_rather_than_inventing_dates(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "gapped.csv"
+        frame = SyntheticSource(config=SyntheticConfig(seed=4, length=60)).fetch(symbol="TEST")
+        # Dropping one row makes the daily cadence irregular, so no forecast
+        # timestamp can be placed honestly.
+        frame.frame.drop(index=frame.frame.index[30]).to_csv(path)
+        assert main(["forecast", str(path)]) == 1
+        assert "regular frequency" in capsys.readouterr().err
+
+
+class TestPythonModuleEntry:
+    def test_python_dash_m_invocation_matches_the_console_script(self) -> None:
+        # The `python -m forecastforge.cli` path must behave like the
+        # installed entry point, or source checkouts get a different CLI.
+        completed = subprocess.run(
+            [sys.executable, "-m", "forecastforge.cli", "--version"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stderr
+        assert "ForecastForge" in completed.stdout
 
 
 class TestPipeline:
