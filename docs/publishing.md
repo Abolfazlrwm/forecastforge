@@ -12,9 +12,18 @@ documents how the PyPI leg works and the one-time setup it requires.
    wheel imports and reports the tagged version in a clean virtual
    environment, generates `SHA256SUMS`, and attaches everything to the
    GitHub release with notes extracted from `CHANGELOG.md`.
-3. Publishing the release triggers `.github/workflows/pypi.yml`, which
-   rebuilds the distribution, smoke-tests the wheel again, and uploads it
-   to PyPI.
+3. When the release workflow completes successfully, it hands off to
+   `.github/workflows/pypi.yml`, which checks out the same tag, rebuilds
+   the distribution, smoke-tests the wheel again, and uploads it to PyPI.
+
+   The handoff watches the Release workflow's completion rather than the
+   release event itself: the release is created with the default
+   GITHUB_TOKEN, and GitHub does not fire workflow events for actions
+   taken by GITHUB_TOKEN, so a `release: published` trigger would never
+   run. A maintainer can also publish (or re-publish) an existing tag by
+   dispatching the PyPI workflow from the Actions tab with the tag as the
+   ref — useful after fixing a Trusted Publisher record that rejected the
+   first attempt.
 
 The PyPI job authenticates with OpenID Connect, not a stored secret: the
 workflow mints a short-lived token, and PyPI validates it against the
@@ -79,5 +88,6 @@ The publish job fails loudly rather than guessing:
   anything is built.
 - If PyPI rejects the OIDC token (Trusted Publisher not configured, or the
   environment name changed), the publish job fails at the OIDC step and no
-  upload happens. Fix the publisher record and re-run the failed jobs from
-  the Actions tab — the release does not need to be recreated.
+  upload happens. Fix the publisher record and publish again by dispatching
+  the PyPI workflow with the tag as the ref — the release does not need to
+  be recreated, and PyPI treats the retried upload as the same version.
