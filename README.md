@@ -124,9 +124,12 @@ lives in [docs/architecture.md](docs/architecture.md).
 forecastforge/
 ├── .github/
 │   ├── workflows/
-│   │   └── ci.yml             # Lint, type-check, test, wheel smoke test
-│   ├── ISSUE_TEMPLATE/        # Bug report and feature request forms
-│   ├── dependabot.yml         # Automated dependency updates
+│   │   ├── ci.yml            # Lint, type-check, test, wheel + Docker image smoke tests
+│   │   ├── docs.yml          # Build and deploy the documentation site
+│   │   ├── release.yml       # Build the distribution on tag push, attach to the release
+│   │   └── security.yml      # CodeQL and pip-audit dependency scanning
+│   ├── ISSUE_TEMPLATE/       # Bug report and feature request forms
+│   ├── dependabot.yml        # Automated dependency updates
 │   └── pull_request_template.md
 ├── src/
 │   └── forecastforge/         # Installable Python package (src-layout)
@@ -157,10 +160,8 @@ forecastforge/
 │   └── adr/                   # Architectural Decision Records
 ├── pipelines/                 # Orchestration definitions (see src/forecastforge/pipelines)
 ├── notebooks/                 # Exploratory notebooks (not for production code)
-├── docker/                    # Container build contexts (placeholders)
-│   ├── app/Dockerfile
-│   ├── mlflow/Dockerfile
-│   └── monitor/Dockerfile
+├── docker/                    # Container build contexts
+│   └── Dockerfile             # CLI image: run the demos without installing anything
 ├── scripts/                   # Developer & operational scripts
 │   ├── bootstrap.sh           # Local setup (POSIX)
 │   └── bootstrap.ps1          # Local setup (Windows/PowerShell)
@@ -180,7 +181,7 @@ forecastforge/
 ├── pyproject.toml             # Packaging, dependency, and tool configuration
 ├── mkdocs.yml                 # Documentation site configuration (Material)
 ├── Makefile                   # Common developer workflows
-├── docker-compose.yml         # Local service orchestration (placeholder)
+├── docker-compose.yml         # Run-once CLI service wrapping the Docker image
 ├── .pre-commit-config.yaml    # Pre-commit hook configuration
 ├── CONTRIBUTING.md            # Contribution guide
 ├── CODE_OF_CONDUCT.md         # Contributor Covenant v2.1
@@ -260,10 +261,19 @@ today:
   `[models]` extra so the optional-model tests really run, then building the
   wheel and importing it in a clean virtual environment, on every push and
   pull request.
+- A security workflow (`.github/workflows/security.yml`) running CodeQL on
+  every push and pull request plus a weekly `pip-audit` pass over the
+  installed dependency set.
 - A documentation site (Material for MkDocs) built in strict mode and
   published to [GitHub Pages](https://abolfazlrwm.github.io/forecastforge/)
   on every push to main, with a per-module API reference generated from the
   docstrings.
+- A release chain that builds the sdist and wheel on a `v*` tag push,
+  verifies them in a clean environment, attaches them (with SHA256 checksums)
+  to the GitHub release with notes extracted from the changelog, and publishes
+  the package to PyPI when the release goes out (see [docs/publishing.md](docs/publishing.md)).
+- A CLI Docker image (`.github/workflows/ci.yml` builds and smoke-tests it)
+  so the demos run without installing anything.
 - Pre-commit hooks, Dependabot, YAML issue forms, a pull request
   template, and community health files (`CONTRIBUTING.md`,
   `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`).
@@ -278,13 +288,26 @@ What does **not** exist yet (by design):
 - A serving/API layer.
 - Monitoring or alerting logic.
 - Experiment tracking and a model registry.
-- Built Docker images (Dockerfiles are placeholders only).
+- Serving, tracking, or monitoring containers (the Docker image stops at
+  the CLI; the platform stack is a future phase).
 
 ## What works today
 
 The pipeline runs end to end on offline data: generate a series, engineer
-features, fit a model, backtest it, and score it. All of it is **real, tested,
-and runnable**. There is no serving layer or monitoring yet.
+features, fit a model, backtest it, forecast ahead, and score it. All of it
+is **real, tested, and runnable**. The fastest way to see it is one command
+from a checkout (artifacts land in the git-ignored `data/demo/`):
+
+```bash
+make demo
+```
+
+The same flow, without installing anything, through the CLI image:
+
+```bash
+docker build -t forecastforge .
+docker run --rm forecastforge pipeline --seed 3 --length 600 --initial-train 252 --models naive,drift
+```
 
 The first demo uses the deterministic synthetic generator (`SyntheticSource`)
 to produce a ~2-year daily OHLCV series for a ticker, validates it through the
@@ -409,8 +432,13 @@ forecastforge generate --symbol SPY --seed 2024 --length 504 --output data/raw/s
 forecastforge validate data/raw/spy.csv
 forecastforge features data/raw/spy.csv
 forecastforge backtest data/raw/spy.csv --horizon 5 --initial-train 252 --step 5 --gap 1
+forecastforge forecast data/raw/spy.csv --horizon 5 --models naive,drift --output data/processed/spy_forecast.csv
 forecastforge pipeline --seed 3 --length 600 --initial-train 252 --models naive,drift
 ```
+
+`forecast` fits the chosen baselines on the file's full history and writes
+the steps ahead; a file with an irregular timestamp cadence is rejected
+rather than forecast against invented dates.
 
 The full option reference lives in [docs/cli.md](docs/cli.md) and on the
 [documentation site](https://abolfazlrwm.github.io/forecastforge/cli/).
@@ -454,6 +482,7 @@ Day-to-day commands, all defined in the [Makefile](Makefile):
 | `make format` | Auto-format code with Ruff |
 | `make typecheck` | Run MyPy in strict mode |
 | `make test` | Run the pytest suite with coverage |
+| `make demo` | Run the end-to-end offline demo through the CLI (writes `data/demo/`) |
 | `make benchmark` | Run the offline model benchmark and refresh `docs/assets/` (needs `[models,viz]`) |
 | `make docs-build` | Build the documentation site into `site/` (needs `[docs]`) |
 | `make docs-serve` | Serve the documentation site locally at 127.0.0.1:8000 |
@@ -504,6 +533,21 @@ request checklist, and coding standards, and
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) (Contributor Covenant v2.1)
 for community expectations. Security issues should be reported per
 [SECURITY.md](SECURITY.md) rather than filed as public issues.
+
+## Support and Community
+
+- **Questions and ideas:** open a thread in
+  [GitHub Discussions](https://github.com/Abolfazlrwm/forecastforge/discussions).
+- **Bugs and feature requests:** use the issue templates under
+  [Issues](https://github.com/Abolfazlrwm/forecastforge/issues).
+- **Security vulnerabilities:** follow the private reporting process in
+  [SECURITY.md](SECURITY.md); please do not open a public issue.
+- **Releases and distribution:** tagged releases are listed under
+  [Releases](https://github.com/Abolfazlrwm/forecastforge/releases), and the
+  publishing process is documented in [docs/publishing.md](docs/publishing.md).
+
+There is no maintainer-funded support channel; response times are best-effort
+and depend on volunteer capacity.
 
 ## License
 
