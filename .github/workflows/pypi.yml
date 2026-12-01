@@ -1,6 +1,6 @@
 name: PyPI
 
-# Publish the distribution to PyPI when a GitHub release is published.
+# Publish the distribution to PyPI after a successful release run.
 #
 # Authentication uses OpenID Connect through PyPI's Trusted Publisher
 # mechanism: the workflow mints a short-lived token, and PyPI validates it
@@ -9,13 +9,24 @@ name: PyPI
 # docs/publishing.md and must be completed before the first release reaches
 # this workflow, otherwise the publish job fails at the OIDC step.
 #
-# The trigger is the release event rather than the tag push, so the
-# artifacts that reach PyPI are built from exactly the commit a maintainer
-# reviewed when publishing the GitHub release.
+# The trigger is the completion of the Release workflow rather than the
+# release event. The release workflow creates the release with the default
+# GITHUB_TOKEN, and GitHub does not emit workflow events for actions taken
+# by GITHUB_TOKEN, so a release trigger would never fire. Handing off on
+# the Release run preserves the original ordering — PyPI is built only
+# after the release exists — and checks out the same tag the maintainer
+# pushed, because a tag-triggered Release run reports the tag as its
+# head_branch.
+#
+# workflow_dispatch is the escape hatch: a maintainer can publish (or
+# re-publish) an existing tag, for example after fixing a Trusted
+# Publisher record, by dispatching this workflow with the tag as the ref.
 
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -25,6 +36,11 @@ env:
 jobs:
   build:
     name: Build the distribution
+    # workflow_run fires for every Release completion; build only when the
+    # release chain actually succeeded, or when dispatched by hand.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -32,6 +48,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          # A workflow_run event fires with the default branch checked out;
+          # build the tag the Release run verified instead. A dispatched run
+          # resolves to the ref it was dispatched with.
+          ref: ${{ github.event.workflow_run.head_branch || github.ref }}
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v7
