@@ -120,7 +120,7 @@ def test_clone_is_unfitted_and_independent(synthetic_close: pd.Series) -> None:
     original = Naive().fit(synthetic_close)
     duplicate = original.clone()
     assert duplicate is not original
-    assert not duplicate._fitted  # noqa: SLF001 - asserting the contract directly
+    assert not duplicate._fitted  # asserting the contract directly
     with pytest.raises(RuntimeError, match="before fit"):
         duplicate.predict()
 
