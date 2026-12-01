@@ -5,16 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-02
+
+Model selection: the baselines can now be ranked against each other by any
+report metric, and each model's error decay over the horizon is one command
+away.
 
 ### Added
 
-- PyPI badges (package version, supported Python versions, latest release)
-  and the CodeQL badge on the README, with a new Install section for the
-  published package.
-- A "pip (from PyPI)" path on the documentation landing page and in the API
-  installation guide, and the automated tag-to-PyPI release chain documented
-  in `CONTRIBUTING.md`.
+- A `compare` subcommand for the console script: backtest the chosen
+  baselines against the same walk-forward folds, print the metrics table
+  sorted best-first by `--metric` (one of `mae`, `rmse`, `smape`, `mase`,
+  and `directional_accuracy`, default `mase`), then the MAE of each model
+  at every horizon step pooled across folds. `--output` writes the sorted
+  ranking table in the usual CSV/Parquet convention.
+- `rank_models` and `mae_by_step` in the new
+  `forecastforge.evaluation.compare` module — the pure functions behind the
+  report — exported from `forecastforge.evaluation`.
+- Documentation: PyPI badges (package version, supported Python versions,
+  latest release) and the CodeQL badge on the README with a new Install
+  section for the published package; a "pip (from PyPI)" path on the
+  documentation landing page and in the API installation guide; the
+  automated tag-to-PyPI release chain in `CONTRIBUTING.md`; the `compare`
+  reference in the CLI guide and API pages.
+
+### Changed
+
+- The walk-forward fold options (`--horizon`, `--initial-train`, `--step`,
+  `--gap`, `--window`) are declared once and shared by `backtest`,
+  `compare`, and `pipeline`, so the three commands cannot drift apart.
 
 ## [0.4.0] - 2026-12-02
 
