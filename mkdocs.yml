@@ -91,6 +91,7 @@ nav:
   - Command-line interface: cli.md
   - Development: development.md
   - Publishing to PyPI: publishing.md
+  - Engineering report: engineering-report.md
   - Planned:
       - Serving: serving.md
       - Monitoring: monitoring.md
