@@ -39,7 +39,12 @@ from forecastforge.data import (
     write_csv,
     write_parquet,
 )
-from forecastforge.evaluation import BacktestConfig, WalkForwardBacktester
+from forecastforge.evaluation import (
+    BacktestConfig,
+    WalkForwardBacktester,
+    mae_by_step,
+    rank_models,
+)
 from forecastforge.features import (
     MACD,
     RSI,
@@ -257,6 +262,47 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_compare(args: argparse.Namespace) -> int:
+    """Backtest the baselines and report the per-model comparison."""
+    series = _load_series(Path(args.path), args.target)
+    models = build_models(
+        _split_models(args.models),
+        args.horizon,
+        seasonal_period=args.seasonal_period,
+        moving_average_window=args.ma_window,
+        drift_window=args.drift_window,
+    )
+    backtester = WalkForwardBacktester(
+        BacktestConfig(
+            horizon=args.horizon,
+            initial_train=args.initial_train,
+            step=args.step,
+            gap=args.gap,
+            window=args.window,
+            seasonal_period=args.seasonal_period,
+        )
+    )
+    result = backtester.run(series.target_series, models)
+    ranked = rank_models(result, metric=args.metric)
+    _emit(f"series : {len(series)} rows, {series.index[0].date()} to {series.index[-1].date()}")
+    _emit(
+        f"folds  : {len(result.folds)} (horizon {args.horizon}, step {args.step}, "
+        f"gap {args.gap}, window {args.window or 'expanding'})"
+    )
+    _emit("")
+    _emit(f"best   : {ranked.index[0]} by {args.metric}")
+    _emit("")
+    _emit(ranked.round(4).to_string())
+    _emit("")
+    _emit("MAE by horizon step (lower is better):")
+    _emit(mae_by_step(result).round(4).to_string())
+    if args.output:
+        ranked = ranked.rename_axis("model")
+        _write_frame(ranked, Path(args.output))
+        _emit(f"ranking written to {args.output}")
+    return 0
+
+
 def _cmd_forecast(args: argparse.Namespace) -> int:
     """Fit the baselines on the full history and forecast the next steps."""
     series = _load_series(Path(args.path), args.target)
@@ -331,12 +377,32 @@ def _add_file_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--target", default="close", help="column to forecast (default: close)")
 
 
+def _add_fold_options(parser: argparse.ArgumentParser) -> None:
+    """Add the walk-forward fold layout shared by the backtesting commands.
+
+    ``backtest``, ``compare``, and ``pipeline`` all describe their folds with
+    the same five numbers, so they are declared once here instead of drifting
+    apart in three copies.
+    """
+    parser.add_argument("--horizon", type=int, default=1, help="rows forecast per origin")
+    parser.add_argument(
+        "--initial-train",
+        type=int,
+        default=252,
+        dest="initial_train",
+        help="rows before the first origin",
+    )
+    parser.add_argument("--step", type=int, default=1, help="rows between origins")
+    parser.add_argument("--gap", type=int, default=0, help="embargoed rows per fold")
+    parser.add_argument("--window", type=int, default=None, help="rolling window length")
+
+
 def _add_baseline_options(parser: argparse.ArgumentParser) -> None:
     """Add the shared baseline-model options to a subparser.
 
-    ``backtest``, ``forecast``, and ``pipeline`` all drive the same baseline
-    factory (see ``build_models``), so their model options are declared once
-    here instead of drifting apart in three copies.
+    ``backtest``, ``compare``, ``forecast``, and ``pipeline`` all drive the
+    same baseline factory (see ``build_models``), so their model options are
+    declared once here instead of drifting apart in four copies.
     """
     parser.add_argument(
         "--models",
@@ -373,7 +439,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Offline time-series forecasting utilities: validate data, generate "
             "deterministic synthetic series, engineer features, backtest baselines, "
-            "and forecast the steps ahead."
+            "compare them by metric, and forecast the steps ahead."
         ),
     )
     parser.add_argument(
@@ -413,19 +479,26 @@ def build_parser() -> argparse.ArgumentParser:
         "backtest", help="walk-forward backtest the baselines over a file"
     )
     _add_file_options(backtest)
-    backtest.add_argument("--horizon", type=int, default=1, help="rows forecast per origin")
-    backtest.add_argument(
-        "--initial-train",
-        type=int,
-        default=252,
-        dest="initial_train",
-        help="rows before the first origin",
-    )
-    backtest.add_argument("--step", type=int, default=1, help="rows between origins")
-    backtest.add_argument("--gap", type=int, default=0, help="embargoed rows per fold")
-    backtest.add_argument("--window", type=int, default=None, help="rolling window length")
+    _add_fold_options(backtest)
     _add_baseline_options(backtest)
     backtest.set_defaults(handler=_cmd_backtest)
+
+    compare = subparsers.add_parser(
+        "compare", help="backtest the baselines and rank them by a metric"
+    )
+    _add_file_options(compare)
+    _add_fold_options(compare)
+    _add_baseline_options(compare)
+    compare.add_argument(
+        "--metric",
+        default="mase",
+        help="ranking metric: mae, rmse, smape, mase, directional_accuracy",
+    )
+    compare.add_argument(
+        "--output",
+        help="write the ranking table to this file (.csv or .parquet)",
+    )
+    compare.set_defaults(handler=_cmd_compare)
 
     forecast = subparsers.add_parser(
         "forecast", help="fit the baselines on a file and forecast the next steps"
@@ -445,11 +518,7 @@ def build_parser() -> argparse.ArgumentParser:
     pipeline.add_argument("--symbol", default="SPY")
     pipeline.add_argument("--seed", type=int, default=42)
     pipeline.add_argument("--length", type=int, default=504)
-    pipeline.add_argument("--horizon", type=int, default=1)
-    pipeline.add_argument("--initial-train", type=int, default=252, dest="initial_train")
-    pipeline.add_argument("--step", type=int, default=1)
-    pipeline.add_argument("--gap", type=int, default=0)
-    pipeline.add_argument("--window", type=int, default=None)
+    _add_fold_options(pipeline)
     _add_baseline_options(pipeline)
     pipeline.set_defaults(handler=_cmd_pipeline)
 

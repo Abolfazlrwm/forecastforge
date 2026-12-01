@@ -230,6 +230,96 @@ class TestBacktest:
         assert "window 60" in capsys.readouterr().out
 
 
+class TestCompare:
+    def test_ranks_models_and_prints_the_step_table(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "prices.csv"
+        _write_series(path, seed=3, length=100)
+        argv = [
+            "compare",
+            str(path),
+            "--horizon",
+            "2",
+            "--initial-train",
+            "50",
+            "--step",
+            "10",
+            "--models",
+            "naive,drift",
+            "--drift-window",
+            "30",
+        ]
+        assert main(argv) == 0
+        out = capsys.readouterr().out
+        assert "best   : " in out
+        assert "MAE by horizon step (lower is better):" in out
+
+    def test_output_writes_the_sorted_ranking_table(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "prices.csv"
+        ranking = tmp_path / "ranking.csv"
+        _write_series(path, seed=3, length=100)
+        argv = [
+            "compare",
+            str(path),
+            "--horizon",
+            "2",
+            "--initial-train",
+            "50",
+            "--step",
+            "10",
+            "--models",
+            "naive,drift",
+            "--drift-window",
+            "30",
+            "--output",
+            str(ranking),
+        ]
+        assert main(argv) == 0
+        assert "ranking written to" in capsys.readouterr().out
+        frame = pd.read_csv(ranking, index_col=0)
+        assert set(frame.columns) == {
+            "mae",
+            "rmse",
+            "smape",
+            "mase",
+            "directional_accuracy",
+        }
+        # The default metric is mase, which ranks ascending: best first.
+        assert frame["mase"].is_monotonic_increasing
+        assert set(frame.index) == {"naive", "drift"}
+
+    def test_unknown_metric_exits_one(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "prices.csv"
+        _write_series(path, seed=3, length=100)
+        argv = [
+            "compare",
+            str(path),
+            "--initial-train",
+            "50",
+            "--step",
+            "10",
+            "--drift-window",
+            "30",
+            "--metric",
+            "r2",
+        ]
+        assert main(argv) == 1
+        assert "unknown metric" in capsys.readouterr().err
+
+    def test_series_too_short_for_a_fold_exits_one(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        path = tmp_path / "prices.csv"
+        _write_series(path, seed=3, length=20)
+        assert main(["compare", str(path)]) == 1
+        assert "no fold fits" in capsys.readouterr().err
+
+
 class TestForecast:
     def test_forecasts_each_model_for_the_requested_horizon(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
