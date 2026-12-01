@@ -48,9 +48,7 @@ def _features(series: pd.Series, *, warmup: int = 0) -> pd.DataFrame:
 
 def _pipeline_features() -> tuple[pd.Series, pd.DataFrame]:
     """Return a realistic close series and its feature matrix."""
-    time_series = SyntheticSource(config=SyntheticConfig(seed=23, length=400)).fetch(
-        symbol="SPY"
-    )
+    time_series = SyntheticSource(config=SyntheticConfig(seed=23, length=400)).fetch(symbol="SPY")
     pipeline = FeaturePipeline(
         [
             Returns(periods=1, log=True),

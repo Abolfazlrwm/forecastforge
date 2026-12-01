@@ -87,8 +87,8 @@ def test_arima_forecasts_the_requested_horizon() -> None:
 @pytest.mark.parametrize(
     ("attribute", "factory"),
     [
-        ("_HOLTWINTERS", lambda: ETSForecaster()),
-        ("_ARIMA", lambda: ARIMAForecaster()),
+        ("_HOLTWINTERS", ETSForecaster),
+        ("_ARIMA", ARIMAForecaster),
     ],
     ids=["ets", "arima"],
 )
