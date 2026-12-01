@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Tooling hardening: the strict quality gates now survive a freshly resolved
+environment instead of depending on a warm CI dependency cache.
+
+### Added
+
+- A "Full suite with all extras" CI job that installs `.[dev,models,viz]`
+  and runs the entire test suite — not just the optional-model tests.
+  Import-time interactions between the heavy dependencies (lightgbm's compat
+  layer importing matplotlib, matplotlib importing pyparsing) can only
+  surface in an environment that has all of them, which is exactly the
+  state a contributor following the bootstrap ends up in.
+
+### Fixed
+
+- Test collection on fresh environments: pyparsing >= 3.3 deprecation
+  warnings raised inside matplotlib's fontconfig parser no longer fail the
+  suite under the warnings-as-errors policy. The filter is message-scoped
+  and documented for removal once matplotlib migrates to pyparsing's
+  snake_case API.
+- The LightGBM forecaster hands lightgbm contiguous arrays (its own memory
+  guidance) instead of sliced views, removing the "np.ndarray subset"
+  warning that the strict policy escalated into test failures.
+- Ruff no longer silently excludes `src/forecastforge/models` from lint and
+  format: a bare `models` pattern in `extend-exclude` matched the package
+  directory of the same name. The annotations it had never seen are now
+  brought up to the repo's own rules — `ModuleType` and
+  `lightgbm.Booster` where `Any` stood in, and `NDArray[np.float64]`
+  instead of bare `np.ndarray` across the evaluation and model modules.
+
 ## [0.5.0] - 2026-12-02
 
 Model selection: the baselines can now be ranked against each other by any

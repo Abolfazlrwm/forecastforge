@@ -111,11 +111,14 @@ jobs:
   # The optional forecasters are behind the `models` extra, and their tests
   # skip when the extra is absent — which is correct for a core install but
   # would let a broken statsmodels or lightgbm integration stay green
-  # forever. This job installs the extra and runs those tests for real. The
-  # import check runs first so a failed install fails loudly instead of
-  # silently turning into a skip.
-  optional-models:
-    name: Optional models (Python ${{ matrix.python-version }})
+  # forever. This job installs every extra and runs the WHOLE suite, not
+  # just tests/models: with the heavy dependencies present, previously
+  # skipped modules execute for real, and import-time interactions between
+  # them (lightgbm pulling in matplotlib, matplotlib pulling in pyparsing)
+  # can only surface in an environment that has all of them installed.
+  # A contributor following the bootstrap ends up in exactly that state.
+  all-extras:
+    name: Full suite with all extras (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -133,19 +136,19 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
 
-      - name: Install package with dev and models extras
+      - name: Install package with dev, models, and viz extras
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,models]"
+          pip install -e ".[dev,models,viz]"
 
       - name: Verify the optional dependencies are importable
         run: |
-          python -c "import statsmodels, lightgbm; print('statsmodels', statsmodels.__version__); print('lightgbm', lightgbm.__version__)"
+          python -c "import statsmodels, lightgbm, matplotlib; print('statsmodels', statsmodels.__version__); print('lightgbm', lightgbm.__version__); print('matplotlib', matplotlib.__version__)"
 
-      - name: Test the optional models
+      - name: Run the full test suite
         # -rs lists the skip reasons, so a dependency that vanishes from the
         # runner shows up in the log rather than passing quietly.
-        run: pytest tests/models -q --no-cov -rs
+        run: pytest -q --no-cov -rs
 
   # The benchmark is a reporting target, not a test gate, so a broken import or
   # a bad default would otherwise slip through until someone ran it by hand.
