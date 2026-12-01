@@ -19,6 +19,14 @@ hand-computed values, and a benchmark that reports ties as ties.
 
 Every path below is fully offline and deterministic.
 
+=== "pip (from PyPI)"
+
+    ```bash
+    pip install forecastforge
+    forecastforge pipeline --seed 3 --length 600 \
+        --initial-train 252 --models naive,drift
+    ```
+
 === "pip (from a checkout)"
 
     ```bash
