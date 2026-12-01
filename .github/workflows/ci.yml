@@ -180,3 +180,28 @@ jobs:
 
       - name: Run the benchmark in fast mode
         run: make benchmark-fast
+
+  # The CLI image is a deliverable, not a placeholder: it is the "run the
+  # demo without installing anything" path documented in the README, so a
+  # broken build or entrypoint must fail CI exactly like a broken wheel.
+  # The smoke checks avoid volume mounts because the image's unprivileged
+  # uid cannot rely on runner-owned bind-mount permissions.
+  docker-image:
+    name: Build and smoke-test the CLI image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build --tag forecastforge:ci .
+
+      - name: Smoke-test the image
+        run: |
+          docker run --rm forecastforge:ci --version
+          docker run --rm forecastforge:ci info
+          # The full compute path, entirely inside the container.
+          docker run --rm forecastforge:ci pipeline --seed 3 --length 300 \
+            --initial-train 120 --models naive,drift

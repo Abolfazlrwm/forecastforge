@@ -1,0 +1,29 @@
+# Build context for docker/Dockerfile: the image needs only the packaging
+# metadata, the license, and the source tree. Everything else in the
+# checkout is excluded so the context stays small and cannot leak local
+# data, caches, or environment files into the image.
+.git
+.venv
+.github
+.idea
+.vscode
+**/__pycache__
+**/*.py[cod]
+*.egg-info
+build/
+dist/
+site/
+data/
+docs/
+examples/
+notebooks/
+tests/
+mlruns/
+models/
+.coverage
+coverage.xml
+.mypy_cache
+.pytest_cache
+.ruff_cache
+docker-compose.yml
+.env*
