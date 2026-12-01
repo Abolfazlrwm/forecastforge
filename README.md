@@ -1,9 +1,12 @@
 # ForecastForge
 
+[![PyPI - Version](https://img.shields.io/pypi/v/forecastforge)](https://pypi.org/project/forecastforge/)
+[![PyPI - Python](https://img.shields.io/pypi/pyversions/forecastforge)](https://pypi.org/project/forecastforge/)
+[![GitHub Release](https://img.shields.io/github/v/release/Abolfazlrwm/forecastforge)](https://github.com/Abolfazlrwm/forecastforge/releases/latest)
 [![CI](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/ci.yml)
 [![Docs](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/docs.yml/badge.svg)](https://abolfazlrwm.github.io/forecastforge/)
+[![CodeQL](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/security.yml/badge.svg)](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/security.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-261230.svg)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2A6DB2.svg)](https://mypy-lang.org/)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-yellow.svg)](https://www.conventionalcommits.org/en/v1.0.0/)
@@ -17,6 +20,29 @@
 > Yahoo Finance connector), a leakage-safe feature engineering framework, a
 > forecaster interface with four baselines and three optional models, and a
 > walk-forward backtester with a reproducible benchmark.
+
+## Install
+
+ForecastForge is on PyPI (Python 3.12+):
+
+```bash
+pip install forecastforge
+```
+
+Optional extras: `"forecastforge[data]"` adds the Yahoo Finance connector and
+the Parquet engine, `"forecastforge[models]"` adds the ETS/ARIMA/LightGBM
+forecasters, and `"forecastforge[viz]"` adds matplotlib for the demo figures.
+To work on the code itself, clone the repository and install editable:
+
+```bash
+git clone https://github.com/Abolfazlrwm/forecastforge.git
+cd forecastforge
+pip install -e ".[dev,viz]"
+```
+
+The release chain is fully automated: an annotated `vX.Y.Z` tag builds the
+distribution, attaches it to the GitHub release, and publishes it to PyPI —
+see [docs/publishing.md](docs/publishing.md).
 
 ## Project Goals
 
