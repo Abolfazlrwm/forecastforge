@@ -90,6 +90,7 @@ nav:
   - Benchmark results: assets/benchmark_results.md
   - Command-line interface: cli.md
   - Development: development.md
+  - Publishing to PyPI: publishing.md
   - Planned:
       - Serving: serving.md
       - Monitoring: monitoring.md
