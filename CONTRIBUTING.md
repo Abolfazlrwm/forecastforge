@@ -58,6 +58,14 @@ Release cadence:
 `vX.Y.Z` tag is created on the merge commit as part of the release
 process.
 
+Pushing the tag runs the automated release chain: `release.yml` verifies
+the tag against the package version, builds and smoke-tests the
+distribution, and attaches it to the GitHub release, then hands off to
+`pypi.yml`, which publishes to PyPI through the Trusted Publisher. A
+release is therefore one annotated tag with no manual packaging or
+upload step — the details, including the one-time PyPI setup and failure
+handling, are in [docs/publishing.md](docs/publishing.md).
+
 ## Commit Convention
 
 ForecastForge follows [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).

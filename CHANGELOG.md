@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- PyPI badges (package version, supported Python versions, latest release)
+  and the CodeQL badge on the README, with a new Install section for the
+  published package.
+- A "pip (from PyPI)" path on the documentation landing page and in the API
+  installation guide, and the automated tag-to-PyPI release chain documented
+  in `CONTRIBUTING.md`.
+
 ## [0.4.0] - 2026-12-02
 
 Distribution and demo: the library can now forecast forward from the
