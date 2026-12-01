@@ -18,7 +18,7 @@ Implemented:
     benchmark.
   * Orchestration: a seed-to-backtest ``pipelines`` module and the
     ``forecastforge`` console script (``info``, ``validate``, ``generate``,
-    ``features``, ``backtest``, ``pipeline``).
+    ``features``, ``backtest``, ``compare``, ``forecast``, ``pipeline``).
 
 Still planned:
   * Experiment tracking, serving, monitoring, and containerised deployment.
