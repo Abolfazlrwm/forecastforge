@@ -1,0 +1,82 @@
+name: PyPI
+
+# Publish the distribution to PyPI when a GitHub release is published.
+#
+# Authentication uses OpenID Connect through PyPI's Trusted Publisher
+# mechanism: the workflow mints a short-lived token, and PyPI validates it
+# against the publisher record configured on the project page. No API token
+# is stored in this repository. The one-time setup is documented in
+# docs/publishing.md and must be completed before the first release reaches
+# this workflow, otherwise the publish job fails at the OIDC step.
+#
+# The trigger is the release event rather than the tag push, so the
+# artifacts that reach PyPI are built from exactly the commit a maintainer
+# reviewed when publishing the GitHub release.
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  build:
+    name: Build the distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --outdir dist
+
+      - name: Smoke-test the wheel in a clean venv
+        run: |
+          python -m venv /tmp/pypi-check
+          /tmp/pypi-check/bin/python -m pip install --upgrade pip
+          /tmp/pypi-check/bin/python -m pip install dist/*.whl
+          # Run from a neutral directory so the checkout cannot shadow the
+          # installed package.
+          cd /tmp
+          /tmp/pypi-check/bin/forecastforge --version
+
+      - name: Upload the distribution artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: distribution
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pypi
+    permissions:
+      # Mint the OIDC token that PyPI validates against the Trusted
+      # Publisher record; this is the only privilege the job needs.
+      id-token: write
+    steps:
+      - name: Download the distribution artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: distribution
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
