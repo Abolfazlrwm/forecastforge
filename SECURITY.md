@@ -11,7 +11,7 @@ backports.
 
 | Version | Supported |
 | ------- | --------- |
-| latest tagged release (`0.1.x`) | :white_check_mark: (best effort) |
+| latest tagged release | :white_check_mark: (best effort) |
 | older releases | :x: (upgrade to the latest tag) |
 
 ## Reporting a Vulnerability
@@ -20,15 +20,13 @@ backports.
 issues.**
 
 If you believe you have found a security vulnerability in ForecastForge,
-please report it privately using one of the following channels:
+please report it privately through GitHub's **Private Vulnerability
+Reporting**, which is enabled for this repository:
 
 1. **GitHub Security Advisories (preferred):** Use the
    ["Report a vulnerability"](https://github.com/Abolfazlrwm/forecastforge/security/advisories/new)
    feature under this repository's Security tab. This creates a private
    advisory visible only to maintainers until it is resolved.
-2. **Email:** If GitHub Security Advisories are unavailable to you,
-   contact the maintainers at `security@forecastforge.dev` with as much
-   detail as possible.
 
 Please include, where applicable:
 
