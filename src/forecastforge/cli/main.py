@@ -9,6 +9,7 @@ Each subcommand drives one implemented stage end to end:
 * ``features``  — run the demo feature pipeline over a file and report the
   warm-up region.
 * ``backtest``  — walk-forward backtest the baselines over a file.
+* ``forecast``  — fit the baselines on a file and forecast the next steps.
 * ``pipeline``  — generate a series from a seed and backtest it in one call
   (see :mod:`forecastforge.pipelines`).
 
@@ -20,6 +21,7 @@ from __future__ import annotations
 import argparse
 import signal
 import sys
+import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
@@ -28,7 +30,7 @@ import pandas as pd
 
 import forecastforge
 from forecastforge.config import get_environment, get_runtime_info, get_settings
-from forecastforge.core.errors import DataError, ForecastForgeError
+from forecastforge.core.errors import DataError, DataValidationError, ForecastForgeError
 from forecastforge.data import (
     SyntheticConfig,
     SyntheticSource,
@@ -117,6 +119,36 @@ def _load_series(path: Path, target: str) -> TimeSeries:
     frame = _read_frame(path)
     metadata = TimeSeriesMetadata(symbol=path.stem, source="file")
     return TimeSeries(frame=frame, target=target, metadata=metadata)
+
+
+def _future_index(index: pd.DatetimeIndex, horizon: int) -> pd.DatetimeIndex:
+    """Build the timestamps the next ``horizon`` forecasts land on.
+
+    The cadence is the series' own frequency: the explicit ``freq`` attribute
+    when the loader preserved one, otherwise the cadence pandas can infer from
+    the timestamps. A series whose spacing is irregular cannot place its
+    forecast on the calendar, so the command refuses rather than invent dates.
+
+    Raises:
+        DataValidationError: If no regular frequency can be established.
+    """
+    # pandas 4 will return a BaseOffset from infer_freq instead of a string;
+    # both are accepted by pd.date_range. The transition warning is noise for
+    # this call site, and an outright error under the strict pytest filter,
+    # so it is scoped away for the duration of the call.
+    pandas4_warning = getattr(pd.errors, "Pandas4Warning", Warning)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pandas4_warning)
+        try:
+            freq = index.freqstr or pd.infer_freq(index)
+        except ValueError:
+            freq = None
+    if freq is None:
+        raise DataValidationError(
+            "cannot infer a regular frequency from the series index; "
+            "fill the missing periods or resample the series first"
+        )
+    return pd.date_range(start=index[-1], periods=horizon + 1, freq=freq)[1:]
 
 
 def _write_frame(frame: pd.DataFrame, path: Path) -> Path:
@@ -225,6 +257,47 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_forecast(args: argparse.Namespace) -> int:
+    """Fit the baselines on the full history and forecast the next steps."""
+    series = _load_series(Path(args.path), args.target)
+    models = build_models(
+        _split_models(args.models),
+        args.horizon,
+        seasonal_period=args.seasonal_period,
+        moving_average_window=args.ma_window,
+        drift_window=args.drift_window,
+    )
+    stamps = _future_index(series.index, args.horizon)
+    records: list[dict[str, object]] = []
+    for name, model in models.items():
+        model.fit(series.target_series)
+        for step, value in enumerate(model.predict(), start=1):
+            records.append(
+                {
+                    "model": name,
+                    "step": step,
+                    "timestamp": stamps[step - 1],
+                    "forecast": float(value),
+                }
+            )
+    frame = pd.DataFrame(records)
+    display = frame.copy()
+    display["timestamp"] = display["timestamp"].dt.strftime("%Y-%m-%d")
+    display["forecast"] = display["forecast"].round(4)
+    _emit(f"file    : {args.path}")
+    _emit(f"history : {len(series)} rows, {series.index[0].date()} to {series.index[-1].date()}")
+    _emit(f"horizon : {args.horizon} steps, {stamps[0].date()} to {stamps[-1].date()}")
+    _emit("")
+    _emit(display.to_string(index=False))
+    if args.output:
+        # The package's file convention carries timestamps in the index
+        # column (write_csv keeps the index, read_csv restores it), so the
+        # tidy frame ships with timestamp as its index rather than a column.
+        _write_frame(frame.set_index("timestamp"), Path(args.output))
+        _emit(f"forecasts written to {args.output}")
+    return 0
+
+
 def _cmd_pipeline(args: argparse.Namespace) -> int:
     """Generate a series from a seed and backtest it in one call."""
     config = PipelineConfig(
@@ -252,13 +325,55 @@ def _cmd_pipeline(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_file_options(parser: argparse.ArgumentParser) -> None:
+    """Add the positional input file and target column shared by file commands."""
+    parser.add_argument("path", type=Path, help="input file (.csv or .parquet)")
+    parser.add_argument("--target", default="close", help="column to forecast (default: close)")
+
+
+def _add_baseline_options(parser: argparse.ArgumentParser) -> None:
+    """Add the shared baseline-model options to a subparser.
+
+    ``backtest``, ``forecast``, and ``pipeline`` all drive the same baseline
+    factory (see ``build_models``), so their model options are declared once
+    here instead of drifting apart in three copies.
+    """
+    parser.add_argument(
+        "--models",
+        default="naive,drift",
+        help="comma-separated baselines: naive, seasonal_naive, moving_average, drift",
+    )
+    parser.add_argument(
+        "--seasonal-period",
+        type=int,
+        default=5,
+        dest="seasonal_period",
+        help="season lag for seasonal_naive and the MASE scale",
+    )
+    parser.add_argument(
+        "--ma-window",
+        type=int,
+        default=20,
+        dest="ma_window",
+        help="trailing window for moving_average",
+    )
+    parser.add_argument(
+        "--drift-window",
+        type=int,
+        default=60,
+        dest="drift_window",
+        help="trailing window for drift",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the ``forecastforge`` argument parser."""
     parser = argparse.ArgumentParser(
         prog="forecastforge",
         description=(
             "Offline time-series forecasting utilities: validate data, generate "
-            "deterministic synthetic series, engineer features, and backtest baselines."
+            "deterministic synthetic series, engineer features, backtest baselines, "
+            "and forecast the steps ahead."
         ),
     )
     parser.add_argument(
@@ -272,8 +387,7 @@ def build_parser() -> argparse.ArgumentParser:
     info.set_defaults(handler=_cmd_info)
 
     validate = subparsers.add_parser("validate", help="validate a CSV or Parquet file")
-    validate.add_argument("path", type=Path, help="file to validate (.csv or .parquet)")
-    validate.add_argument("--target", default="close", help="column to forecast (default: close)")
+    _add_file_options(validate)
     validate.set_defaults(handler=_cmd_validate)
 
     generate = subparsers.add_parser(
@@ -291,16 +405,14 @@ def build_parser() -> argparse.ArgumentParser:
     generate.set_defaults(handler=_cmd_generate)
 
     features = subparsers.add_parser("features", help="run the demo feature pipeline over a file")
-    features.add_argument("path", type=Path, help="input file (.csv or .parquet)")
-    features.add_argument("--target", default="close", help="column to forecast (default: close)")
+    _add_file_options(features)
     features.add_argument("--output", help="write the feature frame to this file")
     features.set_defaults(handler=_cmd_features)
 
     backtest = subparsers.add_parser(
         "backtest", help="walk-forward backtest the baselines over a file"
     )
-    backtest.add_argument("path", type=Path, help="input file (.csv or .parquet)")
-    backtest.add_argument("--target", default="close", help="column to forecast (default: close)")
+    _add_file_options(backtest)
     backtest.add_argument("--horizon", type=int, default=1, help="rows forecast per origin")
     backtest.add_argument(
         "--initial-train",
@@ -312,33 +424,20 @@ def build_parser() -> argparse.ArgumentParser:
     backtest.add_argument("--step", type=int, default=1, help="rows between origins")
     backtest.add_argument("--gap", type=int, default=0, help="embargoed rows per fold")
     backtest.add_argument("--window", type=int, default=None, help="rolling window length")
-    backtest.add_argument(
-        "--seasonal-period",
-        type=int,
-        default=5,
-        dest="seasonal_period",
-        help="season lag for seasonal_naive and the MASE scale",
-    )
-    backtest.add_argument(
-        "--models",
-        default="naive,drift",
-        help="comma-separated baselines: naive, seasonal_naive, moving_average, drift",
-    )
-    backtest.add_argument(
-        "--ma-window",
-        type=int,
-        default=20,
-        dest="ma_window",
-        help="trailing window for moving_average",
-    )
-    backtest.add_argument(
-        "--drift-window",
-        type=int,
-        default=60,
-        dest="drift_window",
-        help="trailing window for drift",
-    )
+    _add_baseline_options(backtest)
     backtest.set_defaults(handler=_cmd_backtest)
+
+    forecast = subparsers.add_parser(
+        "forecast", help="fit the baselines on a file and forecast the next steps"
+    )
+    _add_file_options(forecast)
+    forecast.add_argument("--horizon", type=int, default=1, help="rows to forecast")
+    _add_baseline_options(forecast)
+    forecast.add_argument(
+        "--output",
+        help="write the tidy forecast frame to this file (.csv or .parquet)",
+    )
+    forecast.set_defaults(handler=_cmd_forecast)
 
     pipeline = subparsers.add_parser(
         "pipeline", help="generate a series from a seed and backtest it"
@@ -351,14 +450,7 @@ def build_parser() -> argparse.ArgumentParser:
     pipeline.add_argument("--step", type=int, default=1)
     pipeline.add_argument("--gap", type=int, default=0)
     pipeline.add_argument("--window", type=int, default=None)
-    pipeline.add_argument("--seasonal-period", type=int, default=5, dest="seasonal_period")
-    pipeline.add_argument(
-        "--models",
-        default="naive,drift",
-        help="comma-separated baselines: naive, seasonal_naive, moving_average, drift",
-    )
-    pipeline.add_argument("--ma-window", type=int, default=20, dest="ma_window")
-    pipeline.add_argument("--drift-window", type=int, default=60, dest="drift_window")
+    _add_baseline_options(pipeline)
     pipeline.set_defaults(handler=_cmd_pipeline)
 
     return parser

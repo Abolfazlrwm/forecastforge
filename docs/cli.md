@@ -18,7 +18,7 @@ deployment environment, compute device, and the configured random seed.
 
 ```console
 $ forecastforge info
-ForecastForge 0.2.0
+ForecastForge 0.4.0
 Python       3.12.16
 Platform     Linux 6.8.0
 Environment  development
@@ -40,7 +40,7 @@ file      : data/raw/spy.csv
 rows      : 504
 columns   : open, high, low, close, volume
 target    : close
-range     : 2015-01-02 to 2016-12-16
+range     : 2015-01-02 to 2016-12-07
 validation: OK
 ```
 
@@ -81,6 +81,39 @@ Key options: `--window N` switches from an expanding window to a rolling
 one, `--seasonal-period` sets the season lag used by `seasonal_naive` and
 the MASE scale, and `--ma-window` / `--drift-window` size those baselines.
 
+### `forecast`
+
+Fits the chosen baselines on the full history of a file and forecasts the
+next `--horizon` steps. The forecast timestamps continue the series' own
+cadence; a file whose timestamps are irregular is rejected rather than
+forecast against invented dates.
+
+```console
+$ forecastforge forecast data/raw/spy.csv --horizon 2 --models naive,drift
+file    : data/raw/spy.csv
+history : 504 rows, 2015-01-02 to 2016-12-07
+horizon : 2 steps, 2016-12-08 to 2016-12-09
+
+model  step  timestamp  forecast
+naive     1 2016-12-08  113.2944
+naive     2 2016-12-09  113.2944
+drift     1 2016-12-08  113.2733
+drift     2 2016-12-09  113.2522
+```
+
+`--output` writes the tidy frame (one row per model and step, timestamps in
+the index column, as the other file commands produce) to `.csv` or
+`.parquet`:
+
+```bash
+forecastforge forecast data/raw/spy.csv --horizon 5 --models naive,drift \
+    --output data/processed/spy_forecast.csv
+```
+
+The same baselines, option names, and error contract as `backtest` apply
+here: unknown model names and unreadable files exit `1` with an `error:`
+line on stderr.
+
 ### `pipeline`
 
 Generates a series from a seed and backtests it in one call, through
@@ -98,3 +131,16 @@ forecastforge pipeline --seed 3 --length 600 --initial-train 252 \
 | `0` | Success. |
 | `1` | Data, file, or validation failure; the reason is printed as `error: ...` on stderr. |
 | `2` | Usage error (unknown command or flag), reported by argparse. |
+
+## One-command demo
+
+From a repository checkout, `make demo` runs the whole flow in one command —
+report the runtime, generate a series from a seed, validate it, engineer
+features, backtest three baselines, and forecast five steps ahead — writing
+every artifact under `data/demo/` (git-ignored). The run is deterministic:
+the same seed produces the same numbers on every machine, which makes it a
+usable smoke test of the installed console script.
+
+```bash
+make demo
+```
