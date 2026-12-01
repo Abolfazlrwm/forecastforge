@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
+Distribution and demo: the library can now forecast forward from the
+terminal, run without any local install, and reach PyPI once the publisher
+is configured.
+
+### Added
+
+- A `forecast` subcommand for the console script: fit the chosen baselines
+  on the full history of a CSV or Parquet file and forecast the next
+  `--horizon` steps. Forecast timestamps continue the series' own cadence;
+  a file whose timestamps are irregular is rejected rather than forecast
+  against invented dates. `--output` writes a tidy frame (one row per model
+  and step) in the same CSV/Parquet convention the other file commands use.
+- `python -m forecastforge.cli`, so the CLI works from a source checkout
+  without relying on the console-script entry point being on `PATH`.
+- `make demo`: the whole pipeline in one command — runtime report, seeded
+  generation, validation, feature engineering, a three-model backtest, and
+  a five-step forecast — writing every artifact under `data/demo/`
+  (git-ignored). The run is deterministic, so it doubles as an install
+  smoke test.
+- A real CLI Docker image (`docker/Dockerfile` with `.dockerignore`):
+  `docker run --rm forecastforge pipeline ...` runs the demo without
+  installing Python. The three placeholder Dockerfiles and the empty
+  `docker-compose.yml` are replaced by the working image and a run-once
+  compose service that mounts `data/`. CI builds and smoke-tests the image,
+  so a broken Dockerfile fails the gate like a broken wheel does.
+- A security workflow (`.github/workflows/security.yml`): CodeQL on every
+  push to main and every pull request, plus a weekly `pip-audit` pass over
+  the installed dependency set (core and every extra). The workflow starts
+  with zero token permissions; only the CodeQL job gets
+  `security-events: write`.
+- A PyPI publishing workflow (`.github/workflows/pypi.yml`): when a GitHub
+  release is published, the distribution is rebuilt, smoke-tested again,
+  and uploaded through PyPI's Trusted Publisher (OIDC) — no API token is
+  stored in the repository. The one-time setup is documented in
+  `docs/publishing.md`.
+- Release assets now include a `SHA256SUMS` checksum file next to the wheel
+  and sdist.
+- `docs/publishing.md`: the release chain, the exact Trusted Publisher
+  fields, a TestPyPI dry-run recipe, and how the chain fails safely.
+- A "Support and Community" section in the README, and a documentation
+  landing page with install tabs, the demo figure, use cases, and an FAQ.
+
+### Changed
+
+- Private vulnerability reporting is enabled on the repository, and
+  SECURITY.md no longer points at an unverifiable email address; the
+  supported-versions table is version-generic.
+- The CLI declares its shared option groups once — file options (`path`,
+  `--target`) and baseline options (`--models`, `--seasonal-period`,
+  `--ma-window`, `--drift-window`) — instead of copying them across
+  `validate`, `features`, `backtest`, `forecast`, and `pipeline`.
+
 ## [0.3.0] - 2026-11-26
 
 Phase 4: the orchestration layer. The library can now be driven end to end
@@ -251,7 +305,8 @@ community health files.
 - The Makefile and pre-commit config hardcoded a `python3.12` interpreter;
   both now detect the virtualenv interpreter and fall back to `python`.
 
-[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.1.0...v0.1.1
