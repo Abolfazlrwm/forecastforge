@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import warnings
 from types import ModuleType
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from forecastforge.config._optional import optional_import
 from forecastforge.core.errors import DataValidationError
@@ -43,7 +44,7 @@ def statsmodels_available() -> bool:
     return _HOLTWINTERS is not None and _ARIMA is not None
 
 
-def _require(module: ModuleType | None, *, model: str, dependency: str) -> Any:
+def _require(module: ModuleType | None, *, model: str, dependency: str) -> ModuleType:
     """Return an optional module, or raise naming the extra to install.
 
     Args:
@@ -52,7 +53,8 @@ def _require(module: ModuleType | None, *, model: str, dependency: str) -> Any:
         dependency: The missing distribution, used in the error message.
 
     Returns:
-        The module, typed as ``Any`` because its contents are untyped here.
+        The imported module. Its attributes stay dynamically typed at the
+        call sites — statsmodels classes are used through them directly.
 
     Raises:
         DataValidationError: If ``module`` is ``None``.
@@ -61,7 +63,7 @@ def _require(module: ModuleType | None, *, model: str, dependency: str) -> Any:
         raise DataValidationError(
             f"{model} requires the optional {dependency!r} dependency. {_INSTALL_HINT}"
         )
-    return cast("Any", module)
+    return module
 
 
 def _validate_order(order: tuple[int, ...], *, terms: int, name: str) -> None:
@@ -129,9 +131,7 @@ class ETSForecaster(Forecaster):
 
     def _fit(self, series: pd.Series, features: pd.DataFrame | None) -> None:
         """Fit the Holt-Winters model."""
-        holtwinters = _require(
-            _HOLTWINTERS, model=type(self).__name__, dependency="statsmodels"
-        )
+        holtwinters = _require(_HOLTWINTERS, model=type(self).__name__, dependency="statsmodels")
         model = holtwinters.ExponentialSmoothing(
             series.to_numpy(dtype="float64"),
             trend=self.trend,
@@ -143,7 +143,7 @@ class ETSForecaster(Forecaster):
             warnings.simplefilter("ignore")
             self._result = model.fit()
 
-    def _predict(self) -> np.ndarray:
+    def _predict(self) -> NDArray[np.float64]:
         """Forecast ``horizon`` steps ahead."""
         return np.asarray(self._result.forecast(steps=self.horizon), dtype="float64")
 
@@ -201,7 +201,7 @@ class ARIMAForecaster(Forecaster):
             warnings.simplefilter("ignore")
             self._result = model.fit()
 
-    def _predict(self) -> np.ndarray:
+    def _predict(self) -> NDArray[np.float64]:
         """Forecast ``horizon`` steps ahead."""
         return np.asarray(self._result.forecast(steps=self.horizon), dtype="float64")
 

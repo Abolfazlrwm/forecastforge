@@ -21,6 +21,7 @@ from typing import ClassVar, Self
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from forecastforge.core.errors import DataValidationError
 
@@ -76,7 +77,7 @@ class Forecaster(ABC):
         self._fitted = True
         return self
 
-    def predict(self) -> np.ndarray:
+    def predict(self) -> NDArray[np.float64]:
         """Return the next :attr:`horizon` values.
 
         Returns:
@@ -97,7 +98,9 @@ class Forecaster(ABC):
             )
         return values
 
-    def predict_interval(self, level: float = 0.9) -> tuple[np.ndarray, np.ndarray]:
+    def predict_interval(
+        self, level: float = 0.9
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return lower and upper prediction bounds.
 
         Only available when :attr:`supports_intervals` is true.
@@ -131,7 +134,7 @@ class Forecaster(ABC):
         """Learn from ``series``. Validated input; ``features`` may be None."""
 
     @abstractmethod
-    def _predict(self) -> np.ndarray:
+    def _predict(self) -> NDArray[np.float64]:
         """Produce :attr:`horizon` values. Called only after :meth:`_fit`."""
 
 

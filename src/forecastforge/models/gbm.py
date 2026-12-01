@@ -33,14 +33,19 @@ raised when the model is constructed.
 from __future__ import annotations
 
 import warnings
-from typing import Any, ClassVar, cast
+from types import ModuleType
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from forecastforge.config._optional import optional_import
 from forecastforge.core.errors import DataValidationError
 from forecastforge.models.base import Forecaster
+
+if TYPE_CHECKING:
+    from lightgbm import Booster
 
 __all__ = ["LightGBMForecaster", "lightgbm_available"]
 
@@ -61,11 +66,12 @@ def lightgbm_available() -> bool:
     return _LIGHTGBM is not None
 
 
-def _require_lightgbm() -> Any:
+def _require_lightgbm() -> ModuleType:
     """Return the lightgbm module, or raise naming the extra to install.
 
     Returns:
-        The module, typed as ``Any`` because lightgbm ships no type stubs.
+        The imported module. Its attributes stay dynamically typed at the
+        call sites — the trainer and predictor use them directly.
 
     Raises:
         DataValidationError: If lightgbm is not installed.
@@ -74,7 +80,7 @@ def _require_lightgbm() -> Any:
         raise DataValidationError(
             f"LightGBMForecaster requires the optional 'lightgbm' dependency. {_INSTALL_HINT}"
         )
-    return cast("Any", _LIGHTGBM)
+    return _LIGHTGBM
 
 
 class LightGBMForecaster(Forecaster):
@@ -129,17 +135,15 @@ class LightGBMForecaster(Forecaster):
         if num_leaves <= 1:
             raise DataValidationError(f"num_leaves must be at least 2, got {num_leaves}")
         if min_data_in_leaf <= 0:
-            raise DataValidationError(
-                f"min_data_in_leaf must be positive, got {min_data_in_leaf}"
-            )
+            raise DataValidationError(f"min_data_in_leaf must be positive, got {min_data_in_leaf}")
         self.num_boost_round = num_boost_round
         self.learning_rate = learning_rate
         self.num_leaves = num_leaves
         self.min_data_in_leaf = min_data_in_leaf
         self.random_state = random_state
         self.extra_params = dict(extra_params or {})
-        self._boosters: list[Any] = []
-        self._prediction_row: np.ndarray | None = None
+        self._boosters: list[Booster] = []
+        self._prediction_row: NDArray[np.float64] | None = None
         self._last_value: float | None = None
 
     # -- Forecaster hooks -------------------------------------------------
@@ -198,13 +202,17 @@ class LightGBMForecaster(Forecaster):
             change = values[origins + step] - values[origins]
             self._boosters.append(self._train_one(matrix[origins], change))
 
-    def _predict(self) -> np.ndarray:
+    def _predict(self) -> NDArray[np.float64]:
         """Forecast each horizon step from the final history row."""
         row = self._prediction_row
         last = self._last_value
         if row is None or last is None:  # pragma: no cover - guarded by _fit
             raise RuntimeError("LightGBMForecaster.predict() called before fit()")
-        batch = row.reshape(1, -1)
+        # Hand LightGBM a contiguous array: the row view of an F-ordered
+        # feature matrix is not C-contiguous, and LightGBM then warns about
+        # the extra copy it has to make. Making the copy here is what its
+        # own advice amounts to, once and explicitly.
+        batch = np.ascontiguousarray(row.reshape(1, -1))
         changes = np.array(
             [float(booster.predict(batch)[0]) for booster in self._boosters],
             dtype="float64",
@@ -213,7 +221,7 @@ class LightGBMForecaster(Forecaster):
 
     # -- internals --------------------------------------------------------
 
-    def _as_matrix(self, features: pd.DataFrame) -> np.ndarray:
+    def _as_matrix(self, features: pd.DataFrame) -> NDArray[np.float64]:
         """Return the feature frame as a float matrix.
 
         Args:
@@ -233,12 +241,10 @@ class LightGBMForecaster(Forecaster):
             if not pd.api.types.is_numeric_dtype(features[name])
         ]
         if non_numeric:
-            raise DataValidationError(
-                f"feature column(s) {', '.join(non_numeric)} must be numeric"
-            )
+            raise DataValidationError(f"feature column(s) {', '.join(non_numeric)} must be numeric")
         return features.to_numpy(dtype="float64")
 
-    def _train_one(self, matrix: np.ndarray, target: np.ndarray) -> Any:
+    def _train_one(self, matrix: NDArray[np.float64], target: NDArray[np.float64]) -> Booster:
         """Fit a single booster on one horizon step.
 
         Args:
@@ -265,13 +271,17 @@ class LightGBMForecaster(Forecaster):
             "verbose": -1,
         }
         params.update(self.extra_params)
-        dataset = lightgbm.Dataset(matrix, label=target, free_raw_data=True)
+        dataset = lightgbm.Dataset(np.ascontiguousarray(matrix), label=target, free_raw_data=True)
         with warnings.catch_warnings():
             # LightGBM reports "no further splits" for small folds through the
             # warnings machinery, and the suite turns warnings into errors. A
             # poor fit still shows up in the metrics.
             warnings.simplefilter("ignore")
-            return lightgbm.train(params, dataset, num_boost_round=self.num_boost_round)
+            # lightgbm's annotations declare train() -> Any; pin the result
+            # to the Booster type this method documents instead of leaking
+            # Any into every caller.
+            booster: Booster = lightgbm.train(params, dataset, num_boost_round=self.num_boost_round)
+            return booster
 
     def __repr__(self) -> str:
         """Return a representation including the boosting configuration."""

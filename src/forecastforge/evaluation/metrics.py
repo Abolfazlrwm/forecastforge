@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
 import numpy as np
+from numpy.typing import NDArray
 
 from forecastforge.core.errors import DataValidationError
 
@@ -61,7 +62,7 @@ class MetricSet:
         return values
 
 
-def _as_array(values: Sequence[float] | np.ndarray, *, name: str) -> np.ndarray:
+def _as_array(values: Sequence[float] | NDArray[np.float64], *, name: str) -> NDArray[np.float64]:
     """Convert input to a 1-D float array, rejecting empties.
 
     Args:
@@ -81,9 +82,9 @@ def _as_array(values: Sequence[float] | np.ndarray, *, name: str) -> np.ndarray:
 
 
 def _paired(
-    y_true: Sequence[float] | np.ndarray,
-    y_pred: Sequence[float] | np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
+    y_true: Sequence[float] | NDArray[np.float64],
+    y_pred: Sequence[float] | NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Return ``y_true`` and ``y_pred`` as equal-length float arrays.
 
     Args:
@@ -103,7 +104,9 @@ def _paired(
     return actual, predicted
 
 
-def mae(y_true: Sequence[float] | np.ndarray, y_pred: Sequence[float] | np.ndarray) -> float:
+def mae(
+    y_true: Sequence[float] | NDArray[np.float64], y_pred: Sequence[float] | NDArray[np.float64]
+) -> float:
     """Mean absolute error.
 
     Args:
@@ -117,7 +120,9 @@ def mae(y_true: Sequence[float] | np.ndarray, y_pred: Sequence[float] | np.ndarr
     return float(np.mean(np.abs(actual - predicted)))
 
 
-def rmse(y_true: Sequence[float] | np.ndarray, y_pred: Sequence[float] | np.ndarray) -> float:
+def rmse(
+    y_true: Sequence[float] | NDArray[np.float64], y_pred: Sequence[float] | NDArray[np.float64]
+) -> float:
     """Root mean squared error.
 
     Args:
@@ -131,7 +136,9 @@ def rmse(y_true: Sequence[float] | np.ndarray, y_pred: Sequence[float] | np.ndar
     return float(np.sqrt(np.mean((actual - predicted) ** 2)))
 
 
-def smape(y_true: Sequence[float] | np.ndarray, y_pred: Sequence[float] | np.ndarray) -> float:
+def smape(
+    y_true: Sequence[float] | NDArray[np.float64], y_pred: Sequence[float] | NDArray[np.float64]
+) -> float:
     """Symmetric mean absolute percentage error, in percent.
 
     Uses the ``2 * |e| / (|y| + |y_hat|)`` convention. When both the actual
@@ -155,7 +162,9 @@ def smape(y_true: Sequence[float] | np.ndarray, y_pred: Sequence[float] | np.nda
     return float(np.mean(terms) * 100.0)
 
 
-def mase_scale(y_train: Sequence[float] | np.ndarray, *, seasonal_period: int = 1) -> float:
+def mase_scale(
+    y_train: Sequence[float] | NDArray[np.float64], *, seasonal_period: int = 1
+) -> float:
     """Return the in-sample naive error used to scale MASE.
 
     This is ``mean(|y[t] - y[t - m]|)`` over the training window, where ``m``
@@ -193,9 +202,9 @@ def mase_scale(y_train: Sequence[float] | np.ndarray, *, seasonal_period: int = 
 
 
 def mase(
-    y_true: Sequence[float] | np.ndarray,
-    y_pred: Sequence[float] | np.ndarray,
-    y_train: Sequence[float] | np.ndarray,
+    y_true: Sequence[float] | NDArray[np.float64],
+    y_pred: Sequence[float] | NDArray[np.float64],
+    y_train: Sequence[float] | NDArray[np.float64],
     *,
     seasonal_period: int = 1,
 ) -> float:
@@ -216,9 +225,9 @@ def mase(
 
 
 def directional_accuracy(
-    y_true: Sequence[float] | np.ndarray,
-    y_pred: Sequence[float] | np.ndarray,
-    previous: Sequence[float] | np.ndarray,
+    y_true: Sequence[float] | NDArray[np.float64],
+    y_pred: Sequence[float] | NDArray[np.float64],
+    previous: Sequence[float] | NDArray[np.float64],
 ) -> float:
     """Share of predictions that got the direction of change right, in percent.
 
@@ -255,9 +264,9 @@ def directional_accuracy(
 
 
 def interval_coverage(
-    y_true: Sequence[float] | np.ndarray,
-    lower: Sequence[float] | np.ndarray,
-    upper: Sequence[float] | np.ndarray,
+    y_true: Sequence[float] | NDArray[np.float64],
+    lower: Sequence[float] | NDArray[np.float64],
+    upper: Sequence[float] | NDArray[np.float64],
 ) -> float:
     """Share of outcomes that fall inside the predicted interval, in percent.
 
@@ -289,11 +298,11 @@ def interval_coverage(
 
 
 def evaluate(
-    y_true: Sequence[float] | np.ndarray,
-    y_pred: Sequence[float] | np.ndarray,
+    y_true: Sequence[float] | NDArray[np.float64],
+    y_pred: Sequence[float] | NDArray[np.float64],
     *,
-    previous: Sequence[float] | np.ndarray,
-    y_train: Sequence[float] | np.ndarray,
+    previous: Sequence[float] | NDArray[np.float64],
+    y_train: Sequence[float] | NDArray[np.float64],
     seasonal_period: int = 1,
 ) -> MetricSet:
     """Compute every standard metric in one call.

@@ -108,7 +108,10 @@ extend-exclude = [
     "data",
     "examples",
     "mlruns",
-    "models",
+    # No bare "models" entry: the pattern matches any directory of that
+    # name, which silently excluded src/forecastforge/models — the optional
+    # model implementations — from every lint and format run. Artifact
+    # directories are already covered by .gitignore, which ruff respects.
     "notebooks",
 ]
 
@@ -173,6 +176,14 @@ show_error_codes = true
 pretty = true
 plugins = ["pydantic.mypy"]
 
+[[tool.mypy.overrides]]
+# lightgbm is an optional dependency, so a type check in a core-only
+# environment (the CI quality job) cannot resolve the TYPE_CHECKING import
+# in models/gbm.py. Where lightgbm is installed it ships py.typed and the
+# real annotations are used instead.
+module = "lightgbm.*"
+ignore_missing_imports = true
+
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true
@@ -193,7 +204,16 @@ addopts = [
 ]
 testpaths = ["tests"]
 pythonpath = ["src"]
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # pyparsing >= 3.3 deprecates its camelCase API (oneOf, parseString, ...)
+    # and matplotlib's fontconfig parser still calls it at import time, which
+    # lightgbm's compat layer triggers. Under the strict policy above, the
+    # first import of matplotlib would fail test collection on any freshly
+    # resolved environment. Ignore the family by message until matplotlib
+    # migrates to pyparsing's snake_case API.
+    "ignore:.* deprecated - use ':Warning",
+]
 
 [tool.coverage.run]
 source = ["src/forecastforge"]

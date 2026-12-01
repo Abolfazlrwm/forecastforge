@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from forecastforge.core.errors import DataValidationError
 from forecastforge.models.base import Forecaster
@@ -35,7 +36,7 @@ class Naive(Forecaster):
         """Record the last observed value."""
         self._last_value = float(series.iloc[-1])
 
-    def _predict(self) -> np.ndarray:
+    def _predict(self) -> NDArray[np.float64]:
         """Return a flat forecast."""
         return np.full(self.horizon, self._last_value, dtype="float64")
 
@@ -69,7 +70,7 @@ class SeasonalNaive(Forecaster):
             )
         self._values = series.to_numpy(dtype="float64")
 
-    def _predict(self) -> np.ndarray:
+    def _predict(self) -> NDArray[np.float64]:
         """Walk forward one season at a time.
 
         Beyond the first season the model repeats its own forecasts, which is
@@ -115,7 +116,7 @@ class MovingAverage(Forecaster):
             )
         self._mean = float(series.iloc[-self.window :].mean())
 
-    def _predict(self) -> np.ndarray:
+    def _predict(self) -> NDArray[np.float64]:
         """Return a flat forecast at the trailing mean."""
         return np.full(self.horizon, self._mean, dtype="float64")
 
@@ -162,7 +163,7 @@ class Drift(Forecaster):
         self._last_value = float(values[-1])
         self._slope = float((values[-1] - values[0]) / (len(values) - 1))
 
-    def _predict(self) -> np.ndarray:
+    def _predict(self) -> NDArray[np.float64]:
         """Add ``slope * k`` to the last value for each step ``k``."""
         steps = np.arange(1, self.horizon + 1, dtype="float64")
         return self._last_value + self._slope * steps
