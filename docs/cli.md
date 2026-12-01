@@ -81,6 +81,44 @@ Key options: `--window N` switches from an expanding window to a rolling
 one, `--seasonal-period` sets the season lag used by `seasonal_naive` and
 the MASE scale, and `--ma-window` / `--drift-window` size those baselines.
 
+### `compare`
+
+Backtests the chosen baselines against the same walk-forward folds and
+prints the per-model comparison: the metrics table sorted best-first by
+`--metric` (one of `mae`, `rmse`, `smape`, `mase`,
+`directional_accuracy`; default `mase`), then the MAE of each model at
+every horizon step pooled across folds — how far ahead of its origin each
+model still holds its accuracy.
+
+```console
+$ forecastforge compare data/raw/spy.csv --horizon 5 --initial-train 252 \
+      --step 5 --gap 1 --models naive,drift
+series : 504 rows, 2015-01-02 to 2016-12-07
+folds  : 50 (horizon 5, step 5, gap 1, window expanding)
+
+best   : naive by mase
+
+          mae    rmse   smape    mase  directional_accuracy
+naive  1.6716  2.1267  1.5083  0.8014                  52.8
+drift  1.6952  2.2182  1.5268  0.8132                  53.2
+
+MAE by horizon step (lower is better):
+model     naive   drift
+horizon
+1        1.4228  1.4484
+2        1.5754  1.6523
+3        1.7444  1.7222
+4        1.7710  1.7396
+5        1.8444  1.9134
+```
+
+Every metric ranks ascending — a lower error is better — except
+`directional_accuracy`, which ranks descending because a higher share of
+correctly signed changes wins. `--output` writes the sorted ranking table
+as `.csv` or `.parquet`. Unknown model names, unknown metrics, unreadable
+files, and series too short for a fold exit `1` with an `error:` line on
+stderr, like the other commands.
+
 ### `forecast`
 
 Fits the chosen baselines on the full history of a file and forecasts the

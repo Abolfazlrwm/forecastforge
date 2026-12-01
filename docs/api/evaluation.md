@@ -12,6 +12,10 @@ before its cutoff and scores predictions against targets strictly after it.
 
 ::: forecastforge.evaluation.backtest
 
+## Model comparison
+
+::: forecastforge.evaluation.compare
+
 ## Benchmark
 
 ::: forecastforge.evaluation.benchmark
