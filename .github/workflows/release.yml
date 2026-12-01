@@ -103,6 +103,13 @@ jobs:
           print(f"extracted {len(body.splitlines())} lines of release notes for {version}")
           PY
 
+      - name: Generate SHA256 checksums
+        # A checksum file lets consumers verify the artifacts they download
+        # from the release without trusting the download channel alone.
+        run: |
+          cd dist
+          sha256sum -- *.whl *.tar.gz > SHA256SUMS
+
       - name: Upload the distribution to the release
         env:
           GH_TOKEN: ${{ github.token }}
