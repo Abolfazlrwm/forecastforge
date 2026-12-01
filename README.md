@@ -458,13 +458,16 @@ forecastforge generate --symbol SPY --seed 2024 --length 504 --output data/raw/s
 forecastforge validate data/raw/spy.csv
 forecastforge features data/raw/spy.csv
 forecastforge backtest data/raw/spy.csv --horizon 5 --initial-train 252 --step 5 --gap 1
+forecastforge compare data/raw/spy.csv --horizon 5 --initial-train 252 --step 5 --gap 1
 forecastforge forecast data/raw/spy.csv --horizon 5 --models naive,drift --output data/processed/spy_forecast.csv
 forecastforge pipeline --seed 3 --length 600 --initial-train 252 --models naive,drift
 ```
 
-`forecast` fits the chosen baselines on the file's full history and writes
-the steps ahead; a file with an irregular timestamp cadence is rejected
-rather than forecast against invented dates.
+`compare` ranks the baselines against the same folds by a chosen metric
+(`--metric`, default `mase`) and shows how each model's error grows with
+the horizon step. `forecast` fits the chosen baselines on the file's full
+history and writes the steps ahead; a file with an irregular timestamp
+cadence is rejected rather than forecast against invented dates.
 
 The full option reference lives in [docs/cli.md](docs/cli.md) and on the
 [documentation site](https://abolfazlrwm.github.io/forecastforge/cli/).
