@@ -19,10 +19,14 @@ placeholders for planned phases and intentionally have no public API yet.
 ## Install
 
 ```bash
-pip install -e .              # core, fully offline
-pip install -e ".[data]"      # + Yahoo Finance connector and Parquet engine
-pip install -e ".[models]"    # + statsmodels and LightGBM forecasters
-pip install -e ".[viz]"       # + matplotlib for the example figures
+# From PyPI
+pip install forecastforge            # core, fully offline
+pip install "forecastforge[data]"    # + Yahoo Finance connector and Parquet engine
+pip install "forecastforge[models]"  # + statsmodels and LightGBM forecasters
+pip install "forecastforge[viz]"     # + matplotlib for the example figures
+
+# From a repository checkout
+pip install -e ".[dev,viz]"          # everything needed to develop and run the demos
 ```
 
 The optional models import cleanly without their dependency and raise an
