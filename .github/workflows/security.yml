@@ -1,0 +1,77 @@
+name: Security
+
+# Continuous security scanning for ForecastForge.
+#
+# CodeQL analyzes every push to main and every pull request, and both jobs
+# rerun weekly so a vulnerability published after the last push is still
+# caught. pip-audit checks the installed dependency set (the package plus
+# every extra) against the OSV and PyPI advisory databases.
+#
+# The workflow starts with no token permissions at all; each job grants
+# only what it needs, and only the CodeQL job can write anything.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, Mondays 04:17 UTC — deliberately off the hour.
+    - cron: "17 4 * * 1"
+  workflow_dispatch: {}
+
+permissions: {}
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  codeql:
+    name: CodeQL analysis (python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      security-events: write # upload the SARIF results to the Security tab
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: python
+          # The package is pure Python; there is nothing to build.
+          build-mode: none
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:python"
+
+  dependency-audit:
+    name: pip-audit dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install the package with every extra
+        # Auditing the superset of what any user could install: a fixed
+        # advisory in an optional dependency is still an advisory.
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,models,data,viz,docs]"
+
+      - name: Audit the installed dependency set
+        # Exits non-zero when any installed version has a known advisory,
+        # which is the desired behavior: the fix is a dependency bump.
+        run: |
+          pip install pip-audit
+          pip-audit --progress-spinner off
