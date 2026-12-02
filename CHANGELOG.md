@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-02
+
+The planned phases get real designs: serving and monitoring are now
+recorded architecture decisions with implementation plans, so the
+roadmap's next phases start from a written contract instead of a blank
+page.
+
+### Added
+
+- ADR 0002: forecasts will be served through a stateless HTTP API
+  (FastAPI/uvicorn behind a `serving` extra) with fit-per-request
+  semantics — every response is computed from the history the client
+  sends, so no staleness, no artifact store, and the audit trail
+  survives the network boundary intact.
+- ADR 0003: monitoring will be scheduled batch evaluation that reuses
+  the existing metrics and fold machinery — PSI drift reports and MASE
+  degradation reports carrying the same provenance-digest discipline
+  as the benchmarks, plus pull-based `/metrics` on the serving app.
+- `docs/serving.md` and `docs/monitoring.md` are rewritten from
+  skeletons into implementation plans: API sketch, error mapping,
+  operational envelope, report formats, alert thresholds, and rollout
+  checklists.
+- The documentation landing page embeds the synthetic benchmark figure
+  alongside the backtest overview.
+
+### Changed
+
+- The site nav renames the "Planned" group to "Planned phases" and
+  lists both new ADRs under Decisions.
+
 ## [0.6.1] - 2026-12-02
 
 A metadata release that retires the stale pre-alpha label: the engineering
