@@ -250,3 +250,100 @@ jobs:
           # The full compute path, entirely inside the container.
           docker run --rm forecastforge:ci pipeline --seed 3 --length 300 \
             --initial-train 120 --models naive,drift
+
+  # The serving image is a deliverable like the CLI image: it is the
+  # "run the API without installing anything" path documented in
+  # docker/app/Dockerfile, so its build, its startup, and its actual
+  # forecast path must fail CI exactly like a broken wheel would. The
+  # smoke exercises the real HTTP surface over localhost, not TestClient.
+  serving-image:
+    name: Build and smoke-test the serving API image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build --file docker/app/Dockerfile --tag forecastforge-serving:ci .
+
+      - name: Start the API
+        run: docker run -d --name serving-smoke -p 8000:8000 forecastforge-serving:ci
+
+      - name: Smoke-test the API over real HTTP
+        run: |
+          python3 - <<'EOF'
+          from datetime import date, timedelta
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          BASE = "http://localhost:8000"
+
+
+          def call(method, path, payload=None):
+              request = urllib.request.Request(
+                  BASE + path, method=method,
+                  data=json.dumps(payload).encode() if payload else None,
+                  headers={"Content-Type": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=10) as response:
+                      return response.status, json.loads(response.read())
+              except urllib.error.HTTPError as error:
+                  return error.code, error.read().decode()
+
+
+          # Wait for uvicorn to accept connections (start-period headroom).
+          for attempt in range(30):
+              try:
+                  status, health = call("GET", "/v1/health")
+                  break
+              except Exception:
+                  if attempt == 29:
+                      raise SystemExit("API never became healthy")
+                  time.sleep(2)
+          assert status == 200 and health.get("status") == "ok", (status, health)
+          print("health ok:", health["status"], health.get("version", ""))
+
+          status, models = call("GET", "/v1/models")
+          assert status == 200
+          names = {m["name"] for m in models}
+          assert {"naive", "seasonal_naive", "drift"} <= names, names
+          print("catalog ok:", sorted(names))
+
+          rows = [
+              {
+                  "timestamp": (date(2026, 1, 1) + timedelta(days=d)).isoformat() + "T00:00:00Z",
+                  "close": 100.0 + d * 0.5,
+              }
+              for d in range(60)
+          ]
+          payload = {
+              "series": rows,
+              "column": "close",
+              "model": "seasonal_naive",
+              "model_params": {"season": 7},
+              "horizon": 5,
+          }
+          status, body = call("POST", "/v1/forecast", payload)
+          assert status == 200, (status, body)
+          assert len(body["forecast"]) == 5, body
+          assert body["model"] == "seasonal_naive", body
+          assert len(body["history_sha256"]) == 64, body
+          print("forecast ok:", body["forecast"][0])
+
+          status, error = call("POST", "/v1/forecast", {**payload, "model": "no_such_model"})
+          assert status == 404, (status, error)
+          print("404 mapping ok")
+
+          status, _ = call("GET", "/metrics")
+          assert status == 200
+          print("metrics ok")
+          EOF
+
+      - name: Stop the API
+        if: always()
+        run: docker stop serving-smoke || true && docker rm serving-smoke || true

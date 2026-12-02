@@ -2,12 +2,13 @@
 
 !!! info "Status"
 
-    **Implemented.** The batch machinery ships in
-    `src/forecastforge/monitoring/` per
+    **Implemented, with the deployment schedule wired.** The batch
+    machinery ships in `src/forecastforge/monitoring/` per
     [ADR 0003](adr/0003-monitor-via-batch-evaluation.md): the PSI drift
     monitor, the degradation monitor, the pinned reports, and the alert
-    thresholds. Scheduling and alert delivery stay on the deployment's
-    side of the boundary.
+    thresholds. The schedule that owns them lives in the deployment's
+    workflow (`.github/workflows/monitoring.yml` runs it nightly here);
+    alert delivery stays on the deployment's notification path.
 
 ## What was built
 
@@ -78,6 +79,21 @@ reports into `Alert` objects in a deterministic order. Alert delivery
 uses the deployment's existing notification path; the library ships the
 rules and the reports, not a pager.
 
+### Calibrating the PSI bound
+
+The 0.25 default is the conventional reading for the tabular-data sizes
+PSI is usually quoted at. The bound that guards *your* cadence has to
+come from the noise floor of *your* window sizes — the docs' floor
+formula `(bins - 1) * (1/n_ref + 1/n_recent)` gives the null mean, but
+the null has a heavy tail. The nightly job in this repository calibrates
+empirically (`pipelines/monitoring_report.py`): 3,000 same-window
+permutations at its 299/203 sizes put the null median at 0.071 (the
+formula's 0.073), p99 at 0.19, p99.9 at 0.25, and the maximum at 0.265 —
+so the job runs with `psi_max = 0.30`, above the observed null maximum.
+At nightly cadence that is roughly one false page per several years,
+instead of one per year. Re-run the same permutation calibration on any
+window-size change.
+
 ## Logging
 
 The structured configuration in `configs/logging.yaml` carries
@@ -104,3 +120,13 @@ daemon.
    benchmark report format.
 3. ✅ The `/metrics` endpoint ships with the serving rollout, and the
    alert-threshold configuration ships in `alerts.py`.
+4. ✅ The schedule exists and is exercised: `.github/workflows/`
+   `monitoring.yml` runs `pipelines/monitoring_report.py` nightly, the
+   job is deterministic and alert-clean on unchanged data (its 0.30 PSI
+   bound is calibrated against the empirical null, see above), reports
+   land as run artifacts, and a threshold breach fails the run — the
+   workflow-failure notification is the alert channel.
+5. ⏳ Repointing the job at *served* histories (from the API's request
+   log rather than the synthetic generator) is a deployment's next step
+   and needs only its data plumbing: the monitors, reports, and
+   thresholds take frames and series unchanged.

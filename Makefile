@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lock lock-check lint format typecheck test demo benchmark market-benchmark benchmark-fast docs-build docs-serve clean run-precommit
+.PHONY: help install lock lock-check lint format typecheck test demo benchmark market-benchmark benchmark-fast monitoring-report serve docs-build docs-serve clean run-precommit
 
 # Pick the interpreter automatically, but honor an explicit override.
 # On Windows the virtualenv lives at .venv/Scripts/python.exe; on POSIX it is
@@ -69,6 +69,12 @@ market-benchmark: ## Run the real-market benchmark on Yahoo Finance closes (need
 
 benchmark-fast: ## Reduced benchmark for CI smoke checks (1 seed, short series, no plot).
 	$(PYTHON) -m forecastforge.evaluation.benchmark --fast --no-plot
+
+monitoring-report: ## Run the ADR 0003 batch drift + performance reports (writes reports/monitoring/).
+	$(PYTHON) -m pipelines.monitoring_report --out reports/monitoring
+
+serve: ## Run the stateless HTTP serving API locally (needs [serving]).
+	$(PYTHON) -m uvicorn forecastforge.serving.app:app --host 127.0.0.1 --port 8000
 
 docs-build: ## Build the documentation site into site/ (needs .[docs]).
 	$(PYTHON) -m mkdocs build --strict --site-dir site

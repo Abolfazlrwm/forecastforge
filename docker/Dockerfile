@@ -11,8 +11,9 @@
 #   docker run --rm -v "$PWD/data:/work/data" forecastforge \
 #       generate --symbol SPY --seed 2024 --length 504 --output data/demo/spy.csv
 #
-# Serving, tracking, and monitoring containers are future phases (see the
-# roadmap in the README); this image deliberately stops at the CLI.
+# The HTTP serving API has its own image (docker/app/Dockerfile, per ADR
+# 0002) and its own compose service; experiment tracking remains a future
+# phase (see the README roadmap).
 
 FROM python:3.12-slim
 
