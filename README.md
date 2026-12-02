@@ -23,9 +23,10 @@
 > leakage-safe feature engineering framework, a forecaster interface with
 > four baselines and three optional models, a walk-forward backtester, the
 > reproducible synthetic and real-market benchmarks, a stateless HTTP
-> serving API, batch drift/performance monitoring, and an eight-command
-> CLI — is feature-complete and heavily tested. Experiment tracking is
-> not implemented yet, and the API may still change before 1.0.
+> serving API, batch drift/performance monitoring, digest-pinned
+> experiment tracking, and a nine-command CLI — is feature-complete and
+> heavily tested. The model registry is the one phase still open, and
+> the API may still change before 1.0.
 
 ## Install
 
@@ -95,8 +96,8 @@ scale. Concretely, the project is working toward:
 
 The diagram below shows the **target architecture** and marks which stages
 exist today. Ingestion, feature engineering, model training/evaluation,
-serving, and monitoring are implemented and tested; experiment tracking is
-still planned.
+serving, monitoring, and experiment tracking are implemented and tested;
+the model registry remains open.
 
 ```mermaid
 flowchart TD
@@ -123,8 +124,7 @@ flowchart TD
 
     classDef implemented fill:#e6f2e6,stroke:#2e7d32,stroke-width:2px,color:#1b5e20;
     classDef planned fill:#f5f5f5,stroke:#999,stroke-dasharray: 4 3,color:#555;
-    class B,C,D,F,G implemented;
-    class E planned;
+    class B,C,D,E,F,G implemented;
 ```
 
 Design principles guiding future implementation phases:
@@ -175,7 +175,7 @@ forecastforge/
 │       ├── features/          # Leakage-safe feature engineering
 │       ├── models/            # Forecaster interface, baselines, optional models
 │       ├── evaluation/        # Metrics, walk-forward backtester, benchmark
-│       ├── tracking/          # Experiment tracking integration (planned)
+│       ├── tracking/          # Digest-pinned run store (ADR 0004)
 │       ├── serving/           # Stateless HTTP serving API (FastAPI)
 │       ├── monitoring/        # Drift & performance batch monitoring
 │       ├── pipelines/         # Seed-to-backtest orchestration
@@ -238,7 +238,7 @@ are implemented, tested, containerized, and published to PyPI on every
 - A `src`-layout Python package (`forecastforge`) with its full planned
   subpackage structure. The `core`, `schemas`, `data`, `features`, `models`,
   `evaluation`, `serving`, `monitoring`, `pipelines`, and `cli` subpackages
-  are implemented; `tracking` is a stub awaiting its phase.
+  and `tracking` are implemented.
 - **Core exception hierarchy** (`forecastforge.core.errors`) and a
   **validated ``TimeSeries`` container** (`forecastforge.schemas`) with
   strict structural validation (sorted ``DatetimeIndex``, numeric/finite
@@ -324,7 +324,8 @@ are implemented, tested, containerized, and published to PyPI on every
 
 What does **not** exist yet (by design):
 
-- Experiment tracking and a model registry.
+- The model registry — a registered model as a pointer to the run that
+  produced it (phase 5's second half, after the tracking store of ADR 0004).
 - TLS termination, rate limiting, and horizontal-scaling plumbing for the
   serving API — deployment infrastructure that stays outside the library
   and outside the images.
@@ -505,8 +506,9 @@ cadence is rejected rather than forecast against invented dates.
 The full option reference lives in [docs/cli.md](docs/cli.md) and on the
 [documentation site](https://abolfazlrwm.github.io/forecastforge/cli/).
 
-Experiment tracking, a serving layer, containers, and monitoring (phases
-5–9) are planned and not yet implemented.
+A model registry (the second half of phase 5) and a public showcase
+site (phase 9) remain planned; the serving layer, its containers, and
+the monitoring schedule shipped in v0.8.0–v0.9.0.
 
 ## Serving forecasts over HTTP
 
@@ -612,16 +614,17 @@ for the extended development guide.
 | 2 | Feature engineering framework: `FeatureSet`, causal transforms, pipeline, leakage tests | ✅ Completed |
 | 3 | Models + evaluation framework: `Forecaster` interface, baselines, optional ETS/ARIMA/LightGBM, metrics, walk-forward backtester, benchmark | ✅ Completed |
 | 4 | CLI / pipeline orchestration: `forecastforge` console script, seed-to-backtest `pipelines` module | ✅ Completed |
-| 5 | Experiment tracking & model registry integration | ⏳ Planned |
+| 5 | Experiment tracking (digest-pinned run store, ADR 0004) ✅ shipped; model registry ⏳ open | 🟡 In progress |
 | 6 | Serving layer / inference API (stateless HTTP, per ADR 0002) | ✅ Completed |
-| 7 | Containerized deployment & orchestration | ⏳ Planned |
+| 7 | Containerized deployment (CLI + serving images, compose, CI socket smoke, per ADR 0002) | ✅ Completed |
 | 8 | Observability: batch drift/performance monitoring with pinned reports (per ADR 0003); alerting thresholds shipped | ✅ Completed |
 | 9 | Showcase, documentation, and community onboarding | ⏳ Planned |
 
 This roadmap will evolve; significant architectural choices will be
 captured as ADRs under [`docs/adr/`](docs/adr/) as they are made.
-**Phases 0–4, 6, and the monitoring machinery of phase 8 are completed.
-Phases 5, 7, and the remaining platform work are planned.**
+**Phases 0–4, 6, 7, and 8 are completed; phase 5 shipped its tracking
+store (ADR 0004) with the model registry still open, and phase 9's
+showcase work remains.**
 
 ## Contributing
 

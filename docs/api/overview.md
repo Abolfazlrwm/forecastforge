@@ -12,9 +12,10 @@ source tree. The package is split by stage:
 | [`forecastforge.features`](features.md) | Transforms, `FeatureSet`, and `FeaturePipeline` |
 | [`forecastforge.models`](models.md) | The `Forecaster` interface, baselines, optional models |
 | [`forecastforge.evaluation`](evaluation.md) | Metrics, the walk-forward backtester, and the benchmark |
-
-The `tracking`, `serving`, `monitoring`, and `pipelines` subpackages are
-placeholders for planned phases and intentionally have no public API yet.
+| [`forecastforge.pipelines`](pipelines.md) | Seed-to-backtest orchestration and the batch monitoring job |
+| [`forecastforge.serving`](serving.md) | The stateless HTTP API (ADR 0002), behind the `serving` extra |
+| [`forecastforge.monitoring`](monitoring.md) | Batch drift/degradation monitors with pinned reports (ADR 0003) |
+| [`forecastforge.tracking`](tracking.md) | The digest-pinned run store (ADR 0004) |
 
 ## Install
 

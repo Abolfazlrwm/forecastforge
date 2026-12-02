@@ -162,6 +162,21 @@ forecastforge pipeline --seed 3 --length 600 --initial-train 252 \
     --horizon 1 --models naive,drift
 ```
 
+Pass `--track` to record the run in the tracking store ([ADR
+0004](adr/0004-track-runs-as-digest-pinned-directories.md)): parameters,
+the generated series' provenance digest, every model's metrics, and the
+summary table as an artifact land under `mlruns/`.
+
+### `runs`
+
+Lists or shows the tracked runs:
+
+```bash
+forecastforge runs list                    # one row per run
+forecastforge runs show <run-id>           # the full record as JSON
+forecastforge runs list --store other/     # a non-default store root
+```
+
 ## Exit codes
 
 | Code | Meaning |

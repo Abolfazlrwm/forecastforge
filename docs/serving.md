@@ -34,6 +34,7 @@ reports use (`history_sha256`).
 | `GET /v1/health` | Liveness with package version and the model inventory. |
 | `GET /metrics` | Prometheus-format process and request metrics (pull model). |
 | `/docs`, `/openapi.json` | The self-describing schema the FastAPI/pydantic layer produces. |
+| JSONL request log (opt-in) | With `FORECASTFORGE_SERVING_REQUEST_LOG=<path>` set, every served forecast is appended to that file — the data plumbing the monitoring served mode reads. |
 
 A `POST /v1/forecast` request pins everything that determines the
 answer — the history rows, the model name, the horizon, and the feature
@@ -92,6 +93,13 @@ cadence. The error mapping is mechanical:
   The compose file defines it as the `serving` service
   (`docker compose up serving`), and CI builds and smoke-tests the image
   over real HTTP on every push.
+- **Served-request recording**: opt-in and off by default — the default
+  application stores nothing at all, keeping the stateless contract.
+  When the log is configured, the record carries the history rows, the
+  model, the params, the horizon, and the `history_sha256`, and is
+  written from the very frame the digest was computed over, so a
+  reconstructed frame digests identically. Recording failures raise
+  rather than silently dropping the record.
 - **Observability**: access logs carry request-scoped correlation IDs
   (`X-Request-ID` in/out, wired into `configs/logging.yaml`), and the
   Prometheus-format `/metrics` endpoint is consumed by the monitoring

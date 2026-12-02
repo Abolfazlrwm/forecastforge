@@ -12,6 +12,7 @@ Each subcommand drives one implemented stage end to end:
 * ``forecast``  — fit the baselines on a file and forecast the next steps.
 * ``pipeline``  — generate a series from a seed and backtest it in one call
   (see :mod:`forecastforge.pipelines`).
+* ``runs``      — list or show tracked experiment runs (ADR 0004).
 
 All commands run offline; none of them touch the network.
 """
@@ -19,8 +20,10 @@ All commands run offline; none of them touch the network.
 from __future__ import annotations
 
 import argparse
+import json
 import signal
 import sys
+import tempfile
 import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -55,8 +58,9 @@ from forecastforge.features import (
     RollingStat,
     Volatility,
 )
-from forecastforge.pipelines import PipelineConfig, build_models, run
+from forecastforge.pipelines import PipelineConfig, PipelineResult, build_models, run
 from forecastforge.schemas import TimeSeries, TimeSeriesMetadata
+from forecastforge.tracking import Run, RunStore, load_run_record
 
 __all__ = ["build_parser", "main"]
 
@@ -367,8 +371,46 @@ def _cmd_pipeline(args: argparse.Namespace) -> int:
     )
     _emit(f"folds  : {len(outcome.result.folds)} (horizon {config.horizon}, step {config.step})")
     _emit("")
-    _emit(outcome.result.summary().round(4).to_string())
+    summary = outcome.result.summary()
+    _emit(summary.round(4).to_string())
+    if args.track:
+        tracked = _track_pipeline(config, outcome, summary)
+        _emit("")
+        _emit(f"tracked: {tracked.run_id} (under {RunStore().root}/)")
     return 0
+
+
+def _track_pipeline(config: PipelineConfig, outcome: PipelineResult, summary: pd.DataFrame) -> Run:
+    """Write the pipeline run into the tracking store (ADR 0004)."""
+    store = RunStore()
+    tracked: Run = store.start_run(
+        "pipeline",
+        params={
+            "command": "pipeline",
+            "symbol": config.symbol,
+            "seed": config.seed,
+            "length": config.length,
+            "horizon": config.horizon,
+            "initial_train": config.initial_train,
+            "step": config.step,
+            "gap": config.gap,
+            "window": config.window,
+            "seasonal_period": config.seasonal_period,
+            "models": ",".join(sorted(summary.index)),
+            "moving_average_window": config.moving_average_window,
+            "drift_window": config.drift_window,
+        },
+        tags={"component": "pipelines", "surface": "cli"},
+    )
+    tracked.log_frame(outcome.series.frame, "history")
+    for model_name, row in summary.iterrows():
+        tracked.log_metrics({f"{model_name}.{name}": float(value) for name, value in row.items()})
+    with tempfile.TemporaryDirectory(prefix="forecastforge-track-") as tmp:
+        artifact = Path(tmp) / "summary.txt"
+        artifact.write_text(summary.round(6).to_string() + "\n", encoding="utf-8")
+        tracked.log_artifact(artifact, name="summary.txt")
+    tracked.finish()
+    return tracked
 
 
 def _add_file_options(parser: argparse.ArgumentParser) -> None:
@@ -430,6 +472,36 @@ def _add_baseline_options(parser: argparse.ArgumentParser) -> None:
         dest="drift_window",
         help="trailing window for drift",
     )
+
+
+def _cmd_runs_list(args: argparse.Namespace) -> int:
+    """List the recorded runs as a table."""
+    store = RunStore(args.store)
+    runs = store.list_runs()
+    if not runs:
+        _emit(f"no runs recorded under {store.root}/")
+        return 0
+    width = max(len(record.run_id) for record in runs)
+    _emit(f"{'run id':<{width}}  {'name':<10}  {'status':<8}  metrics")
+    for record in runs:
+        _emit(
+            f"{record.run_id:<{width}}  {record.name:<10}  {record.status:<8}"
+            f"  {record.metric_line()}"
+        )
+    return 0
+
+
+def _cmd_runs_show(args: argparse.Namespace) -> int:
+    """Show one run's full record as JSON, the format the store writes."""
+    store = RunStore(args.store)
+    record = store.load_run(args.run_id)
+    record_dict = load_run_record(store.root / args.run_id)
+    _emit(f"# Run {record.run_id} — {record.name} ({record.status})")
+    _emit("")
+    _emit("```json")
+    _emit(json.dumps(record_dict, indent=2, sort_keys=True))
+    _emit("```")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -520,9 +592,31 @@ def build_parser() -> argparse.ArgumentParser:
     pipeline.add_argument("--length", type=int, default=504)
     _add_fold_options(pipeline)
     _add_baseline_options(pipeline)
+    pipeline.add_argument(
+        "--track",
+        action="store_true",
+        help="record the run in the tracking store (mlruns/, ADR 0004)",
+    )
     pipeline.set_defaults(handler=_cmd_pipeline)
 
+    _add_runs_subcommand(subparsers)
+
     return parser
+
+
+def _add_runs_subcommand(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """Register the ``runs`` subcommand and its list/show children."""
+    runs = subparsers.add_parser("runs", help="list or show tracked experiment runs")
+    runs_sub = runs.add_subparsers(dest="runs_command", required=True)
+    runs_list = runs_sub.add_parser("list", help="one row per recorded run")
+    runs_list.add_argument("--store", type=Path, default=None, help="store root (default: mlruns)")
+    runs_list.set_defaults(handler=_cmd_runs_list)
+    runs_show = runs_sub.add_parser("show", help="the full record of one run")
+    runs_show.add_argument("run_id", help="the run identifier to show")
+    runs_show.add_argument("--store", type=Path, default=None, help="store root (default: mlruns)")
+    runs_show.set_defaults(handler=_cmd_runs_show)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

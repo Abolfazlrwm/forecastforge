@@ -8,8 +8,9 @@ model serving and monitoring.
 
 ## Current Status
 
-**Partially implemented.** The data, feature, model, and evaluation stages
-are built and tested; tracking, serving, monitoring, and orchestration are not.
+**Implemented across all stages.** The data, feature, model, evaluation,
+serving, monitoring, and tracking stages are built and tested; the model
+registry (phase 5's second half) remains open.
 
 | Stage | Package | Status |
 |---|---|---|
@@ -20,15 +21,15 @@ are built and tested; tracking, serving, monitoring, and orchestration are not.
 | Feature engineering | `features` | Implemented |
 | Models | `models` | Implemented |
 | Evaluation | `evaluation` | Implemented |
-| Tracking | `tracking` | Placeholder |
-| Serving | `serving` | Placeholder |
-| Monitoring | `monitoring` | Placeholder |
+| Tracking | `tracking` | Implemented (ADR 0004) |
+| Serving | `serving` | Implemented (ADR 0002) |
+| Monitoring | `monitoring` | Implemented (ADR 0003) |
 | Orchestration | `pipelines` | Implemented |
 | Command line | `cli` | Implemented |
 
 The root [README](https://github.com/Abolfazlrwm/forecastforge/blob/main/README.md) carries the target-architecture diagram, with
-the implemented stages marked. Sections below will be filled in as each
-remaining stage is designed.
+the implemented stages marked. The ADRs record the design decisions each
+implemented stage was built on.
 
 ## Component boundaries
 

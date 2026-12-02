@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
@@ -45,6 +46,7 @@ from forecastforge.schemas.time_series import TimeSeries, TimeSeriesMetadata
 from forecastforge.serving import correlation
 from forecastforge.serving.errors import HistoryTooLargeError, UnknownModelError
 from forecastforge.serving.metrics import default_registry
+from forecastforge.serving.request_log import RequestLogWriter, ServedRequest
 from forecastforge.serving.schemas import (
     ForecastRequest,
     ForecastResponse,
@@ -133,6 +135,44 @@ class _MetricsMiddleware(BaseHTTPMiddleware):
             duration,
         )
         return response
+
+
+def _record_request(
+    application: FastAPI,
+    request: ForecastRequest,
+    response: ForecastResponse,
+    frame: pd.DataFrame,
+) -> None:
+    """Append the served request to the configured log, when recording is on.
+
+    The rows are serialized from the very frame the digest was computed
+    over, so a reconstructed frame digests identically — the property the
+    monitoring job's audit relies on. A recording failure raises rather
+    than silently dropping the record: the deployment asked for the log,
+    and losing one is the deployment's breakage, not the caller's.
+    """
+    writer: RequestLogWriter | None = getattr(application.state, "request_log", None)
+    if writer is None:
+        return
+    rows = [
+        {
+            "timestamp": stamp.isoformat(),
+            **{name: float(value) for name, value in zip(frame.columns, values, strict=True)},
+        }
+        for stamp, values in zip(frame.index, frame.itertuples(index=False, name=None), strict=True)
+    ]
+    writer.append(
+        ServedRequest(
+            ts=datetime.now(UTC).isoformat(timespec="seconds"),
+            request_id=correlation.current_correlation_id(),
+            model=response.model,
+            model_params=response.model_params,
+            horizon=response.horizon,
+            column=response.column,
+            history_sha256=response.history_sha256,
+            rows=rows,
+        )
+    )
 
 
 def _history_frame(request: ForecastRequest) -> pd.DataFrame:
@@ -244,6 +284,13 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
     )
     application.add_middleware(_CorrelationMiddleware, header=resolved.request_id_header)
     application.add_middleware(_MetricsMiddleware)
+    # Opt-in served-request recording (ADR 0003's data plumbing): None by
+    # default, so the default application stores nothing at all.
+    application.state.request_log = (
+        RequestLogWriter(resolved.request_log_path)
+        if resolved.request_log_path is not None
+        else None
+    )
 
     @application.exception_handler(DataValidationError)
     async def _data_validation_handler(request: Request, exc: DataValidationError) -> Response:
@@ -322,7 +369,7 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
                 IntervalRow(timestamp=stamp, lower=float(low), upper=float(high))
                 for stamp, low, high in zip(future_index, lower, upper, strict=True)
             ]
-        return ForecastResponse(
+        response = ForecastResponse(
             model=request.model,
             horizon=request.horizon,
             column=request.column,
@@ -337,6 +384,8 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
             intervals=intervals,
             model_params=dict(request.model_params),
         )
+        _record_request(application, request, response, time_series.frame)
+        return response
 
     @application.get("/v1/models", response_model=list[ModelDescriptor])
     def models() -> list[ModelDescriptor]:
