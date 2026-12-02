@@ -1,6 +1,6 @@
 # ForecastForge engineering report
 
-**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `441b65d`, release `0.8.0` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
+**Date:** 2026-12-03 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `6eb055f`, release `0.9.0` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
 
 This report is the closing deliverable of a phased engineering pass over the
 repository. Every number below was verified against the live repository, its
@@ -54,7 +54,7 @@ continue the input series' own cadence or the command refuses the file.
   guide, development guide, publishing guide, two designed planned-phase
   pages with their implementation plans, three accepted ADRs, and a
   ten-page API reference generated with mkdocstrings —
-  26 pages total.
+  28 pages total.
 - The README carries twelve badges, including the live PyPI version, the
   supported Python versions, CodeQL status, and a self-hosted coverage
   badge. A brand mark fronts the README header and the site header.
@@ -111,8 +111,23 @@ the manual dispatch fallback.
 
 ### Deployment
 
-`docker/Dockerfile` builds a real CLI image; CI builds it and smoke-tests
-the full compute path inside the container on every push.
+`docker/Dockerfile` builds a real CLI image, and CI smoke-tests the full
+compute path inside it on every push. `docker/app/Dockerfile` builds the
+serving API image (ADR 0002) on the same pattern — unprivileged user, the
+`serving` extra, uvicorn on :8000 with a healthcheck — and CI's
+`serving-image` job boots it and exercises the real socket: health,
+catalog, a seasonal-naive forecast whose response carries the history
+digest, the unknown-model 404 mapping, and the metrics endpoint.
+`docker-compose.yml` defines both services. The monitoring deployment
+half (ADR 0003) is wired the way the ADR assigns it: a nightly workflow
+runs the deterministic batch job in `pipelines/monitoring_report.py`,
+which scores the drift and degradation monitors over the synthetic demo
+series, pins both windows by SHA-256, uploads the reports as artifacts,
+and fails — the alert delivery channel — when a threshold is breached.
+Its PSI bound (0.30) is calibrated against the empirical null of its
+window sizes (3,000 permutations: median 0.071, p99.9 0.25, max 0.265),
+because the conventional 0.25 line is a ~1% false-positive rule at
+these sizes and would page nightly about once a year on unchanged data.
 
 ### Quality assurance
 
@@ -129,8 +144,11 @@ the full compute path inside the container on every push.
   run since the bootstrap, and the all-extras leg — the only one that
   measures the whole source tree — now publishes its 98% total as a
   self-hosted badge.
-- The benchmark smoke, wheel-import check, Docker smoke, CodeQL, and
-  pip-audit gates bring the push-time check count to fourteen.
+- The benchmark smoke, wheel-import check, the CLI and serving API
+  image smokes, CodeQL, and pip-audit run as push-time gates; the
+  serving-image job's first real run caught a bug in its own smoke
+  helper (json-parsing the plain-text metrics response) before the
+  gate could report a false green.
 
 ## 3. Release history
 
@@ -146,13 +164,14 @@ the full compute path inside the container on every push.
 | `v0.6.1` | metadata: the pre-alpha label retired everywhere — beta trove classifier, honest status banners, citation pinned to the release |
 | `v0.7.0` | planning: serving and monitoring designed (ADRs 0002 and 0003), planned-phase pages rewritten as implementation plans, benchmark figure on the landing page |
 | `v0.8.0` | the designed phases become code: the stateless HTTP serving API (ADR 0002), the batch drift/degradation monitors with pinned reports and alert thresholds (ADR 0003), the shared model catalog, `/metrics`, and correlation IDs |
+| `v0.9.0` | the designed phases become deployable: the serving API container and compose service with a CI job exercising the real HTTP surface, the nightly monitoring schedule with a calibrated PSI bound, and the landing documentation reconciled with the shipped state |
 
-`0.8.0` is live on PyPI; its wheel and sdist SHA-256 digests
-(`9f54b810…`, `a3a88ab6…`) are byte-identical to the `SHA256SUMS`
+`0.9.0` is live on PyPI; its wheel and sdist SHA-256 digests
+(`04f3fee0…`, `20634a7e…`) are byte-identical to the `SHA256SUMS`
 attached to the GitHub Release, and the PyPI page publishes PEP 740
 provenance for both artifacts through Trusted Publisher. The chain has
 now carried `v0.4.0`, `v0.5.0`, `v0.5.1`, `v0.6.0`, `v0.6.1`, `v0.7.0`,
-and `v0.8.0` without manual intervention.
+`v0.8.0`, and `v0.9.0` without manual intervention.
 
 The `v0.6.1` release demonstrated a gate working as designed: the
 version bump without a lock refresh made the locked fresh-environment
@@ -160,18 +179,27 @@ leg fail with exactly the error `uv sync --locked` exists to raise, and
 the fix was the one re-lock line the engineering report predicts it
 costs. `v0.7.0` shipped the re-lock inside the release commit, and the
 release commit passed the locked leg on the first try. `v0.8.0` repeated
-that: its release commit was green end to end on the first run.
+that: its release commit was green end to end on the first run. `v0.9.0`
+added the report's second gate story: the brand-new serving-image job
+failed on its first real run — every HTTP assertion (health, catalog,
+forecast, 404 mapping) printed green, but the helper json-parsed the
+plain-text metrics response and crashed before its own assertion. The
+fix was verified locally against a real uvicorn socket by extracting
+the exact step the workflow runs, committed, and the re-run passed;
+every release-critical check (distribution build, verification,
+attach, and the PyPI publish) had been green on the first run, so the
+release itself was never blocked.
 
 ## 4. Verification evidence
 
 | Claim | Evidence |
 | --- | --- |
-| CI green | 14 checks on the release commit `441b65d` — all green, none red, and the locked leg passed inside the release commit itself because the re-lock ships with the version bump |
-| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.8.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and the simple index carries the 0.8.0 wheel with its PEP 715 metadata through Trusted Publisher |
-| Checksum integrity | PyPI digests `9f54b810…` (wheel) and `a3a88ab6…` (sdist) match the release `SHA256SUMS` exactly |
-| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.8.0` wheel was additionally installed from its release asset into a fresh venv and exercised end to end — a three-model backtest, a drift-monitor report with pinned digests, and a live uvicorn server whose seasonal-naive HTTP response matched the model fitted directly, with the 404 mapping verified over real sockets |
+| CI green | every release-critical check on the release commit `512d7df` — distribution build, clean-environment verification, GitHub Release attach, and the PyPI publish — was green on the first run; the new serving-image smoke was the one red check, and it passed after the fix commit `6eb055f`, where CI, Security, and the coverage badge all completed success |
+| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.9.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and the simple index carries the 0.9.0 wheel with its PEP 715 metadata through Trusted Publisher |
+| Checksum integrity | PyPI digests `04f3fee0…` (wheel) and `20634a7e…` (sdist) match the release `SHA256SUMS` exactly — verified on the downloaded assets, not taken from the JSON API alone |
+| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.9.0` wheel was additionally installed from PyPI into two fresh venvs and exercised end to end — the core install passing the backtest, drift, degradation, provenance, and lazy-serving-boundary checks, and the `[serving]` install passing the health, catalog, forecast, 404, 422, and metrics checks through the FastAPI TestClient |
 | Full-environment behaviour | the all-extras job runs all 586 tests with statsmodels, lightgbm, matplotlib, and fastapi installed |
-| Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green and the site is deployed on every push |
+| Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green, and the deployed site was fetched after the release to confirm the landing page counts the real suite (586 tests) and the serving page carries the observed-latency table |
 | Benchmark honesty | both published tables report naive as the tie-winner and explain why; the market report additionally pins its data frames by SHA-256 |
 | Coverage badge | `badges/coverage.json` on main, generated from the all-extras leg's coverage XML and rendered by shields.io at 98%; the 85% gate sits beneath it |
 | Locked resolution | `uv sync --locked` installs the committed `uv.lock` in a pristine environment and the whole suite runs against it on every push; during `v0.6.1` it caught a version bump made without a re-lock, and `v0.7.0` adopted the fix — the re-lock now ships inside the release commit |
@@ -203,17 +231,22 @@ that: its release commit was green end to end on the first run.
   other asset classes and intraday cadences are unmeasured, and the
   overlapping-folds caveat keeps the real-market verdicts descriptive
   rather than inferential.
-- **Serving boundary.** Closed in `0.8.0` for the stateless API: the
-  fit-per-request HTTP surface, the shared-catalog model resolution, the
-  documented request limits, and the `/metrics` endpoint all ship.
-  Remaining scope: the registry-shaped serving (fitted artifacts,
-  versioned models) waits for phase 5's model registry, and the serving
-  container and compose stack belong to phase 7.
+- **Serving boundary.** Closed in `0.8.0` for the stateless API and in
+  `0.9.0` for its container: the fit-per-request HTTP surface, the
+  shared-catalog model resolution, the documented request limits, the
+  `/metrics` endpoint, the image, the compose service, and the CI
+  socket smoke all ship. Remaining scope: TLS termination, rate
+  limiting, and horizontal-scaling plumbing belong to a real
+  deployment, and registry-shaped serving (fitted artifacts, versioned
+  models) waits for phase 5's model registry.
 - **Monitoring boundary.** The batch machinery — PSI drift, degradation
-  re-scoring, pinned reports, alert thresholds — ships in `0.8.0` and is
-  network-free; by design (ADR 0003) scheduling and alert delivery are
-  the deployment's side of the boundary, so nothing watches the watchers
-  until a deployment wires the cron.
+  re-scoring, pinned reports, alert thresholds — ships in `0.8.0`, and
+  `0.9.0` wired the schedule on this deployment's side: a nightly
+  workflow runs the calibrated batch job and a threshold breach fails
+  the run, so the workflow-failure notification is the alert channel.
+  Remaining scope: repointing the job at served histories needs the
+  deployment's request-log plumbing, and alert routing beyond GitHub's
+  notifications stays with the operator.
 - **Coverage breadth.** Coverage is gated at 85% and the badge reports
   the whole-tree 98% that only the all-extras leg can measure; the
   core-only legs skip it so their import-interaction signal stays clean.
@@ -227,6 +260,6 @@ that: its release commit was green end to end on the first run.
 | Documentation | A | 28 strict-built pages, live site, twelve-badge README, brand mark, shipped-surface serving and monitoring docs |
 | Security | A− | CodeQL, scheduled pip-audit, pinned permissions, unprivileged image |
 | Release engineering | A | tag → GitHub Release → PyPI, OIDC, checksums verified |
-| Deployment | A− | real image, smoke-tested in CI |
+| Deployment | A | two real images (CLI and serving API) smoke-tested in CI — the latter over real HTTP — plus the scheduled monitoring job |
 | Quality assurance | A | 586 tests, two interpreters, all-extras and locked legs; coverage gated at 85% and badged at 98% |
-| **Overall** | **A−** | production-ready for its declared scope — offline evaluation, stateless serving, and batch monitoring; tracking and containers remain planned |
+| **Overall** | **A−** | production-ready for its declared scope — offline evaluation, stateless serving with its deployment path, and scheduled batch monitoring; experiment tracking remains planned |
