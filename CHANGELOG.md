@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-02
+
+A metadata release that retires the stale pre-alpha label: the engineering
+report has graded the offline scope production-ready for two releases, and
+now every label the project carries says the same thing.
+
+### Changed
+
+- The development-status classifier is `4 - Beta` (was `2 - Pre-Alpha`), so
+  the PyPI project page states the same maturity the engineering report does.
+- The README status banner, the docs landing page and its FAQ, and
+  SECURITY.md describe beta honestly: the offline evaluation scope is
+  feature-complete and tested; experiment tracking, serving, and monitoring
+  remain planned phases; the API may still change before 1.0.
+- `CITATION.cff` pins the released version (`0.6.1`) instead of lagging a
+  release behind.
+- The engineering report's grading table counts the documentation site's
+  real page total (24) consistently with its own documentation section.
+
 ## [0.6.0] - 2026-12-02
 
 The benchmark leaves the generator: the same models, walk-forward layout, and
