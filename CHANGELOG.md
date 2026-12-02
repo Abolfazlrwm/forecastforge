@@ -5,6 +5,55 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-03
+
+Phase 5's first half ships — experiment tracking as a digest-pinned run
+store — and the monitoring design's last rollout item closes: the batch
+job can now run over what the API actually served. Both follow the same
+discipline the rest of the library uses: one digest formula, opt-in
+recording, auditable plain-text records.
+
+### Added
+
+- Experiment tracking (ADR 0004): `forecastforge.tracking` — a
+  file-backed run store (`RunStore`, default `mlruns/`) whose runs
+  record parameters, metrics, tags, data provenance, and artifacts.
+  Data frames are pinned by `frame_digest`, the one SHA-256 formula
+  the benchmarks, monitoring reports, and serving API quote; artifacts
+  are copied into `artifacts/` and pinned by the SHA-256 of their
+  bytes. `Run.finish()` freezes the record — further logging raises
+  the new `TrackingError` — so a recorded run cannot drift after the
+  fact. A crash leaves a readable `running` record instead of nothing.
+  Core install, no server, no new dependency.
+- A `runs` CLI subcommand (`runs list`, `runs show`) over the store,
+  and a `--track` flag on `pipeline` that records the run end to end:
+  the pipeline's parameters, the generated series' provenance digest,
+  every model's metrics, and the summary table as an artifact.
+  Run ids are UTC timestamps to microseconds plus a digest suffix, so
+  they sort by creation time even within one second.
+- ADR 0004 records the decision: file-backed digest-pinned directories
+  over a tracking server or a SQLite store, and why.
+- The served-history monitoring mode (ADR 0003's last rollout item):
+  the serving API can append every `POST /v1/forecast` to a JSONL
+  request log (`FORECASTFORGE_SERVING_REQUEST_LOG`; opt-in, the
+  default records nothing and the stateless contract is untouched),
+  and `pipelines.monitoring_report --request-log <path>` rebuilds the
+  most recent served history, audits the rebuild against the
+  `history_sha256` the response pinned, and cuts the same windows the
+  synthetic mode cuts. A tampered, truncated, or short log fails the
+  run before any statistic is computed.
+- New tests across the chain: the recorder's opt-in behavior and
+  digest round-trip, the served mode's audit and report output, the
+  run store's lifecycle, freeze semantics, and malformed-record
+  handling, and the CLI's `runs` commands and `--track` flow.
+
+### Changed
+
+- The landing page, README, architecture page, and API overview no
+  longer describe tracking as a stub; the roadmap marks phase 5's
+  tracking store as shipped with the model registry still open, and
+  phase 7's container work as completed in v0.9.0.
+
 ## [0.9.0] - 2026-12-03
 
 The designed phases become deployable: the serving API gets its own
