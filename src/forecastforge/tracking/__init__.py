@@ -12,8 +12,8 @@ freezes a run, and the frozen record is what makes it auditable.
 The store is part of the core install on purpose: tracking must work
 wherever the evaluation stack works, so it depends on nothing beyond
 the standard library and pandas. There is no server and no resident
-daemon; the model registry (phase 5's second half) will build on these
-records.
+daemon; the model registry (ADR 0005) builds on these records —
+see :mod:`forecastforge.registry`.
 
 Usage::
 

@@ -24,13 +24,15 @@ Implemented:
     stability index for data drift, degradation re-scoring through the
     audited backtester, reports that pin their inputs by SHA-256, and
     threshold-based alert rules.
+  * Experiment tracking (ADR 0004): a digest-pinned run store —
+    parameters, metrics, data provenance, and artifacts under ``mlruns/``.
+  * Model registry (ADR 0005): named models as digest-pinned pointers
+    into the run store, with stage promotion and byte-level verification,
+    plus JSON round-tripping for the fitted baselines.
   * Orchestration: a seed-to-backtest ``pipelines`` module and the
     ``forecastforge`` console script (``info``, ``validate``, ``generate``,
-    ``features``, ``backtest``, ``compare``, ``forecast``, ``pipeline``).
-
-Still planned:
-  * Experiment tracking and containerised deployment. Serving (ADR 0002)
-    and monitoring (ADR 0003) are implemented.
+    ``features``, ``backtest``, ``compare``, ``forecast``, ``pipeline``,
+    ``runs``, ``registry``).
 
 This module exposes package metadata so that the package is importable and
 its version can be introspected by tooling (pip, build backends, CI, docs).

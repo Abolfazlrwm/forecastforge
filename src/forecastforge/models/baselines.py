@@ -9,6 +9,8 @@ All four are cheap, deterministic, and need no optional dependency.
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
@@ -31,6 +33,7 @@ class Naive(Forecaster):
     """
 
     name = "naive"
+    supports_serialization = True
 
     def _fit(self, series: pd.Series, features: pd.DataFrame | None) -> None:
         """Record the last observed value."""
@@ -39,6 +42,22 @@ class Naive(Forecaster):
     def _predict(self) -> NDArray[np.float64]:
         """Return a flat forecast."""
         return np.full(self.horizon, self._last_value, dtype="float64")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the configuration and fitted state as JSON-shaped data."""
+        return {
+            "config": {"horizon": self.horizon},
+            "state": {"last_value": self._last_value},
+        }
+
+    @classmethod
+    def from_dict(cls, record: dict[str, Any]) -> Naive:
+        """Restore a fitted model from :meth:`to_dict` data."""
+        model = cls(horizon=int(record["config"]["horizon"]))
+        state = record["state"]
+        model._last_value = float(state["last_value"])
+        model._fitted = True
+        return model
 
 
 class SeasonalNaive(Forecaster):
@@ -54,6 +73,7 @@ class SeasonalNaive(Forecaster):
     """
 
     name = "seasonal_naive"
+    supports_serialization = True
 
     def __init__(self, *, season: int = 5, horizon: int = 1) -> None:
         super().__init__(horizon=horizon)
@@ -83,6 +103,27 @@ class SeasonalNaive(Forecaster):
             values.append(values[start + step - self.season])
         return np.asarray(values[start:], dtype="float64")
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return the configuration and fitted state as JSON-shaped data.
+
+        The state carries the fitted history verbatim: ``_predict`` reads
+        the trailing season from it, so the serialized model reproduces
+        the fitted model's forecasts exactly.
+        """
+        return {
+            "config": {"season": self.season, "horizon": self.horizon},
+            "state": {"values": [float(value) for value in self._values]},
+        }
+
+    @classmethod
+    def from_dict(cls, record: dict[str, Any]) -> SeasonalNaive:
+        """Restore a fitted model from :meth:`to_dict` data."""
+        config = record["config"]
+        model = cls(season=int(config["season"]), horizon=int(config["horizon"]))
+        model._values = np.asarray(record["state"]["values"], dtype="float64")
+        model._fitted = True
+        return model
+
     def __repr__(self) -> str:
         """Return a representation including the season length."""
         return f"{type(self).__name__}(season={self.season}, horizon={self.horizon})"
@@ -100,6 +141,7 @@ class MovingAverage(Forecaster):
     """
 
     name = "moving_average"
+    supports_serialization = True
 
     def __init__(self, *, window: int = 20, horizon: int = 1) -> None:
         super().__init__(horizon=horizon)
@@ -120,6 +162,22 @@ class MovingAverage(Forecaster):
         """Return a flat forecast at the trailing mean."""
         return np.full(self.horizon, self._mean, dtype="float64")
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return the configuration and fitted state as JSON-shaped data."""
+        return {
+            "config": {"window": self.window, "horizon": self.horizon},
+            "state": {"mean": self._mean},
+        }
+
+    @classmethod
+    def from_dict(cls, record: dict[str, Any]) -> MovingAverage:
+        """Restore a fitted model from :meth:`to_dict` data."""
+        config = record["config"]
+        model = cls(window=int(config["window"]), horizon=int(config["horizon"]))
+        model._mean = float(record["state"]["mean"])
+        model._fitted = True
+        return model
+
     def __repr__(self) -> str:
         """Return a representation including the window."""
         return f"{type(self).__name__}(window={self.window}, horizon={self.horizon})"
@@ -138,6 +196,7 @@ class Drift(Forecaster):
     """
 
     name = "drift"
+    supports_serialization = True
 
     def __init__(self, *, window: int | None = None, horizon: int = 1) -> None:
         super().__init__(horizon=horizon)
@@ -167,6 +226,25 @@ class Drift(Forecaster):
         """Add ``slope * k`` to the last value for each step ``k``."""
         steps = np.arange(1, self.horizon + 1, dtype="float64")
         return self._last_value + self._slope * steps
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the configuration and fitted state as JSON-shaped data."""
+        return {
+            "config": {"window": self.window, "horizon": self.horizon},
+            "state": {"last_value": self._last_value, "slope": self._slope},
+        }
+
+    @classmethod
+    def from_dict(cls, record: dict[str, Any]) -> Drift:
+        """Restore a fitted model from :meth:`to_dict` data."""
+        config = record["config"]
+        window = config.get("window")
+        model = cls(window=None if window is None else int(window), horizon=int(config["horizon"]))
+        state = record["state"]
+        model._last_value = float(state["last_value"])
+        model._slope = float(state["slope"])
+        model._fitted = True
+        return model
 
     def __repr__(self) -> str:
         """Return a representation including the optional window."""

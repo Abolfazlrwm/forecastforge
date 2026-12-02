@@ -72,6 +72,7 @@ htmlcov/
 !/data/processed/.gitkeep
 !/data/external/.gitkeep
 /mlruns/
+/mlregistry/
 /reports/
 !/mlruns/.gitkeep
 /models/

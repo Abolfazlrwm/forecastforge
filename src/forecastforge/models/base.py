@@ -47,6 +47,10 @@ class Forecaster(ABC):
     name: ClassVar[str] = "forecaster"
     requires_features: ClassVar[bool] = False
     supports_intervals: ClassVar[bool] = False
+    # JSON round-tripping (to_dict / from_dict) is opt-in per class: the
+    # baselines ship it (their fitted state is JSON-shaped), the optional
+    # estimator-backed models do not. See forecastforge.registry.
+    supports_serialization: ClassVar[bool] = False
 
     def __init__(self, *, horizon: int = 1) -> None:
         if horizon <= 0:
