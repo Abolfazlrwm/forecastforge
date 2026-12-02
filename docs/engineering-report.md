@@ -1,6 +1,6 @@
 # ForecastForge engineering report
 
-**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `6566a35`, release `0.5.0` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
+**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `4873cc6`, release `0.5.1` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
 
 This report is the closing deliverable of a phased engineering pass over the
 repository. Every number below was verified against the live repository, its
@@ -53,8 +53,9 @@ continue the input series' own cadence or the command refuses the file.
   benchmark results, CLI guide, development guide, publishing guide, two
   planned-phase stubs, one accepted ADR, and a nine-page API reference
   generated with mkdocstrings — 21 pages total.
-- The README carries eleven badges, including the live PyPI version, the
-  supported Python versions, and CodeQL status.
+- The README carries twelve badges, including the live PyPI version, the
+  supported Python versions, CodeQL status, and a self-hosted coverage
+  badge. A brand mark fronts the README header and the site header.
 
 ### Demo
 
@@ -103,8 +104,16 @@ the full compute path inside the container on every push.
 - A **full suite with all extras** job installs `.[dev,models,viz]` and runs
   the entire suite, so import-time interactions between heavyweight
   dependencies surface in CI instead of a contributor's terminal.
+- A **locked fresh environment** leg installs the committed `uv.lock`
+  with `uv sync --locked` and runs the whole suite in a pristine
+  environment, so the exact resolution a new contributor receives is
+  validated on every push.
+- Coverage is enforced, not just measured: an 85% `fail_under` gate has
+  run since the bootstrap, and the all-extras leg — the only one that
+  measures the whole source tree — now publishes its 99% total as a
+  self-hosted badge.
 - The benchmark smoke, wheel-import check, Docker smoke, CodeQL, and
-  pip-audit gates bring the push-time check count to twelve.
+  pip-audit gates bring the push-time check count to fourteen.
 
 ## 3. Release history
 
@@ -115,21 +124,26 @@ the full compute path inside the container on every push.
 | `v0.3.0` | offline CLI with six subcommands, docs site, CI gates |
 | `v0.4.0` | `forecast` subcommand, `make demo`, real Docker image, security scanning, PyPI publishing chain |
 | `v0.5.0` | `compare` subcommand, model ranking, per-step error reports, PyPI install documentation |
+| `v0.5.1` | fresh-environment hardening: locked CI leg, self-hosted coverage badge, project logo |
 
-`0.5.0` is live on PyPI; its wheel and sdist SHA-256 digests are
-byte-identical to the `SHA256SUMS` attached to the GitHub Release.
+`0.5.1` is live on PyPI; its wheel and sdist SHA-256 digests
+(`18d47ec8…`, `cae8547f…`) are byte-identical to the `SHA256SUMS`
+attached to the GitHub Release. The chain has now carried `v0.4.0`,
+`v0.5.0`, and `v0.5.1` without manual intervention.
 
 ## 4. Verification evidence
 
 | Claim | Evidence |
 | --- | --- |
-| CI green | 12 checks on `6566a35`: quality ×2, full-suite-with-all-extras ×2, benchmark smoke ×2, Docker, CodeQL, pip-audit, docs build, Pages deploy, pip graph |
-| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.5.0` with wheel and sdist |
-| Checksum integrity | PyPI digests `39cf8959…` (wheel) and `9e1095ae…` (sdist) match the release `SHA256SUMS` exactly |
+| CI green | 14 checks on `4873cc6`: quality ×2, full-suite-with-all-extras ×2, locked fresh environment, benchmark smoke ×2, Docker, CodeQL, pip-audit, coverage badge, Release build+attach, PyPI publish |
+| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.5.1` with wheel and sdist |
+| Checksum integrity | PyPI digests `18d47ec8…` (wheel) and `cae8547f…` (sdist) match the release `SHA256SUMS` exactly |
 | Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info` |
 | Full-environment behaviour | the all-extras job runs all 473 tests with statsmodels, lightgbm, and matplotlib installed |
 | Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green and the site is deployed on every push |
 | Benchmark honesty | the published table reports naive as the tie-winner and explains why |
+| Coverage badge | `badges/coverage.json` on main, generated from the all-extras leg's coverage XML and rendered by shields.io; the 85% gate sits beneath it |
+| Locked resolution | `uv sync --locked` installs the committed `uv.lock` in a pristine environment and the whole suite runs against it on every push |
 
 ## 5. External requirements (owner-side)
 
@@ -143,11 +157,11 @@ byte-identical to the `SHA256SUMS` attached to the GitHub Release.
 
 ## 6. Known limitations and residual risks
 
-- **No lockfile.** CI's pip cache can pin older dependency resolutions,
-  which is precisely how three fresh-environment breakages (pyparsing ≥ 3.3
-  via matplotlib, ruff 0.17 rule churn, numpy stub strictness) stayed
-  invisible until a clean-room install. The all-extras job and whole-tree
-  lint close the detection gap; a locked CI leg would close it entirely.
+- **Lockfile maintenance.** The committed `uv.lock` pins one known-good
+  resolution, but it must be refreshed deliberately (`make lock`) after
+  dependency changes; `uv lock --check` fails CI when `pyproject.toml`
+  drifts without a re-lock, so the cost is one command, not a detection
+  gap.
 - **One documented ignore.** The pytest filter for pyparsing's camelCase
   deprecation is message-scoped and commented for removal once matplotlib
   migrates to snake_case.
@@ -155,8 +169,9 @@ byte-identical to the `SHA256SUMS` attached to the GitHub Release.
   honest about the outcome, but real-market benchmarks are future work.
 - **Planned phases not started.** Serving and monitoring pages are stubs by
   design; the library is offline-evaluation scoped.
-- **Coverage is measured, not gated.** Coverage XML is uploaded as an
-  artifact, but no threshold fails the build and no badge publishes it.
+- **Coverage breadth.** Coverage is gated at 85% and the badge reports
+  the whole-tree 99% that only the all-extras leg can measure; the
+  core-only legs skip it so their import-interaction signal stays clean.
 
 ## 7. Repository status grading
 
@@ -164,9 +179,9 @@ byte-identical to the `SHA256SUMS` attached to the GitHub Release.
 | --- | --- | --- |
 | Engineering & packaging | A− | src layout honoured by the wheel, strict typing, honest annotations |
 | Command-line interface | A− | eight deterministic subcommands on a shared option set |
-| Documentation | A | 21 strict-built pages, live site, eleven-badge README |
+| Documentation | A | 21 strict-built pages, live site, twelve-badge README, brand mark |
 | Security | A− | CodeQL, scheduled pip-audit, pinned permissions, unprivileged image |
 | Release engineering | A | tag → GitHub Release → PyPI, OIDC, checksums verified |
 | Deployment | A− | real image, smoke-tested in CI |
-| Quality assurance | A− | 473 tests, two interpreters, all-extras leg; no coverage gate |
+| Quality assurance | A | 473 tests, two interpreters, all-extras and locked legs; coverage gated at 85% and badged at 99% |
 | **Overall** | **A−** | production-ready for its declared offline scope; planned phases documented |
