@@ -41,7 +41,7 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from forecastforge.config._optional import optional_import
-from forecastforge.core.errors import DataValidationError
+from forecastforge.core.errors import DataValidationError, MissingOptionalDependencyError
 from forecastforge.models.base import Forecaster
 
 if TYPE_CHECKING:
@@ -74,10 +74,13 @@ def _require_lightgbm() -> ModuleType:
         call sites — the trainer and predictor use them directly.
 
     Raises:
-        DataValidationError: If lightgbm is not installed.
+        MissingOptionalDependencyError: If lightgbm is not installed. The
+            canonical missing-extra error (the data layer raises the same
+            type), and the error the serving API maps to HTTP 503
+            (ADR 0002).
     """
     if _LIGHTGBM is None:
-        raise DataValidationError(
+        raise MissingOptionalDependencyError(
             f"LightGBMForecaster requires the optional 'lightgbm' dependency. {_INSTALL_HINT}"
         )
     return _LIGHTGBM

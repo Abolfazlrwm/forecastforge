@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forecastforge.core.errors import DataValidationError
+from forecastforge.core.errors import DataValidationError, MissingOptionalDependencyError
 from forecastforge.data import SyntheticConfig, SyntheticSource
 from forecastforge.features.builtins import CalendarFeatures, Returns, RollingStat
 from forecastforge.features.pipeline import FeaturePipeline
@@ -84,7 +84,10 @@ def test_a_flat_series_is_forecast_flat() -> None:
 
 def test_a_missing_dependency_names_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("forecastforge.models.gbm._LIGHTGBM", None)
-    with pytest.raises(DataValidationError, match=r"pip install -e '\.\[models\]'"):
+    # MissingOptionalDependencyError is the canonical missing-extra error
+    # (the data layer raises the same type); the serving API maps it to
+    # HTTP 503 with the extra to install (ADR 0002).
+    with pytest.raises(MissingOptionalDependencyError, match=r"pip install -e '\.\[models\]'"):
         LightGBMForecaster()
 
 

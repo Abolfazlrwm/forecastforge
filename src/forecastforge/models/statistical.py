@@ -22,7 +22,7 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from forecastforge.config._optional import optional_import
-from forecastforge.core.errors import DataValidationError
+from forecastforge.core.errors import DataValidationError, MissingOptionalDependencyError
 from forecastforge.models.base import Forecaster
 
 __all__ = ["ARIMAForecaster", "ETSForecaster", "statsmodels_available"]
@@ -57,10 +57,13 @@ def _require(module: ModuleType | None, *, model: str, dependency: str) -> Modul
         call sites — statsmodels classes are used through them directly.
 
     Raises:
-        DataValidationError: If ``module`` is ``None``.
+        MissingOptionalDependencyError: If ``module`` is ``None``. The
+            canonical missing-extra error (the data layer raises the same
+            type), and the error the serving API maps to HTTP 503
+            (ADR 0002).
     """
     if module is None:
-        raise DataValidationError(
+        raise MissingOptionalDependencyError(
             f"{model} requires the optional {dependency!r} dependency. {_INSTALL_HINT}"
         )
     return module
