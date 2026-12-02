@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lint format typecheck test demo benchmark benchmark-fast docs-build docs-serve clean run-precommit
+.PHONY: help install lock lock-check lint format typecheck test demo benchmark benchmark-fast docs-build docs-serve clean run-precommit
 
 # Pick the interpreter automatically, but honor an explicit override.
 # On Windows the virtualenv lives at .venv/Scripts/python.exe; on POSIX it is
@@ -28,6 +28,12 @@ install: ## Install the package with development dependencies (editable).
 	$(PIP) install --upgrade pip
 	$(PIP) install -e ".[dev,docs]"
 	pre-commit install
+
+lock: ## Refresh uv.lock after changing dependencies (needs uv).
+	uv lock
+
+lock-check: ## Fail if uv.lock is out of date with pyproject.toml (needs uv).
+	uv lock --check
 
 lint: ## Run Ruff lint checks (no changes applied).
 	$(PYTHON) -m ruff check .

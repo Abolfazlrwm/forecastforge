@@ -160,6 +160,17 @@ the interpreter for every target. `make benchmark-fast` runs the benchmark in
 reduced mode (one seed, short series, no figure); CI uses it as a smoke test so
 the target cannot silently break.
 
+### Locked environments
+
+`uv.lock` pins one known-good resolution of every dependency — including the
+optional extras — so CI and a new contributor can install byte-identical
+environments. After changing `pyproject.toml`, refresh the lockfile with
+`make lock` and verify it is still in sync with `make lock-check` (both wrap
+`uv lock` and `uv lock --check`). CI runs a **locked fresh environment** leg
+that executes `uv sync --locked --extra dev --extra models --extra viz` and
+the whole test suite on every push, so a dependency resolution that breaks a
+brand-new machine fails in CI instead of in a contributor's terminal.
+
 ## Planned Contents
 
 The following sections of this guide remain unwritten until the
