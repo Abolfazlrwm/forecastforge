@@ -8,6 +8,8 @@ the API is fixed by the ADR, not configurable.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -25,11 +27,19 @@ class ServingSettings(BaseSettings):
             keeps the documented per-model latency budgets meaningful.
         request_id_header: The header callers use to propagate a
             correlation ID (ADR 0003).
+        request_log_path: When set, every successfully served
+            ``POST /v1/forecast`` is appended to this JSONL file — one
+            line per request, carrying the history rows and the
+            ``history_sha256`` digest the response pinned. This is the
+            data plumbing ADR 0003's served-history monitoring reads;
+            recording is opt-in and the default records nothing, so
+            statelessness stays the default.
 
     Environment override:
         ``FORECASTFORGE_SERVING_MAX_HISTORY_ROWS``,
-        ``FORECASTFORGE_SERVING_MAX_HORIZON``, and
-        ``FORECASTFORGE_SERVING_REQUEST_ID_HEADER``.
+        ``FORECASTFORGE_SERVING_MAX_HORIZON``,
+        ``FORECASTFORGE_SERVING_REQUEST_ID_HEADER``, and
+        ``FORECASTFORGE_SERVING_REQUEST_LOG``.
 
     Raises:
         ValueError: If any bound is out of range; the server refuses to
@@ -45,6 +55,7 @@ class ServingSettings(BaseSettings):
     max_history_rows: int = 100_000
     max_horizon: int = 128
     request_id_header: str = "X-Request-ID"
+    request_log_path: Path | None = None
 
     @model_validator(mode="after")
     def _validate_bounds(self) -> ServingSettings:

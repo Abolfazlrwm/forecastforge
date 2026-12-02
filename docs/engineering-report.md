@@ -131,7 +131,7 @@ these sizes and would page nightly about once a year on unchanged data.
 
 ### Quality assurance
 
-- 586 tests, 6,415 test LOC against 8,454 source LOC, run on Python 3.12
+- 605 tests, 6,848 test LOC against 9,239 source LOC, run on Python 3.12
   and 3.13.
 - A **full suite with all extras** job installs `.[dev,models,viz,serving]` and runs
   the entire suite, so import-time interactions between heavyweight

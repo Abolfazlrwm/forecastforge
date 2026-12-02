@@ -104,6 +104,31 @@ records outside a request carry the `-` placeholder, so one
 configuration serves the CLI, the API, and the batch jobs. Aggregation
 and retention belong to the deployment, not the library.
 
+## Monitoring served histories
+
+The nightly job above runs over the synthetic demo series; the served
+mode runs the same machinery over what the API actually served. Record
+requests by setting the environment variable when the server starts:
+
+```bash
+FORECASTFORGE_SERVING_REQUEST_LOG=/var/log/ff/requests.jsonl \
+    uvicorn forecastforge.serving.app:app
+```
+
+Then point the batch job at the log — locally or in the scheduled
+workflow:
+
+```bash
+python -m pipelines.monitoring_report --request-log /var/log/ff/requests.jsonl
+```
+
+The job takes the most recent recorded request, rebuilds its history
+frame, verifies the rebuild against the `history_sha256` the response
+pinned, and runs the drift and degradation monitors on windows cut the
+same way as the synthetic mode (reference 300 rows, recent 204). A log
+shorter than the windows, or a record that fails the digest audit,
+fails the run before any statistic is computed.
+
 ## Boundary
 
 Monitoring runs on a schedule owned by the deployment (cron, an
@@ -126,7 +151,13 @@ daemon.
    bound is calibrated against the empirical null, see above), reports
    land as run artifacts, and a threshold breach fails the run — the
    workflow-failure notification is the alert channel.
-5. ⏳ Repointing the job at *served* histories (from the API's request
-   log rather than the synthetic generator) is a deployment's next step
-   and needs only its data plumbing: the monitors, reports, and
-   thresholds take frames and series unchanged.
+5. ✅ The served-history mode ships: the serving API can record each
+   `POST /v1/forecast` to a JSONL request log (opt-in via
+   `FORECASTFORGE_SERVING_REQUEST_LOG`; the default records nothing),
+   and the batch job reads it with
+   `pipelines.monitoring_report --request-log <path>`. The job rebuilds
+   the most recent served history, audits it against the
+   `history_sha256` the response pinned (a tampered or truncated log
+   fails the audit instead of changing the numbers), and cuts the same
+   windows the synthetic mode cuts — the data source is the only thing
+   that changes.

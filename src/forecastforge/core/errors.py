@@ -14,6 +14,7 @@ __all__ = [
     "DataValidationError",
     "ForecastForgeError",
     "MissingOptionalDependencyError",
+    "TrackingError",
 ]
 
 
@@ -39,4 +40,13 @@ class MissingOptionalDependencyError(ForecastForgeError, ImportError):
     Inherits from :class:`ImportError` so that callers treating a missing
     module conventionally still catch it. The message always names the extra
     to install.
+    """
+
+
+class TrackingError(ForecastForgeError):
+    """Raised when a tracking operation violates the store's contract.
+
+    The canonical case is logging into a run that has already been
+    finished: a finished run is frozen so its record cannot drift after
+    the fact, which is what makes it auditable.
     """

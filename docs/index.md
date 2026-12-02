@@ -21,9 +21,10 @@ hand-computed values, and a benchmark that reports ties as ties.
 > baselines and three optional models, a walk-forward backtester, the
 > reproducible synthetic and real-market benchmarks, a stateless HTTP
 > serving API with its own container, batch drift/performance monitoring
-> with scheduled reports, and an eight-command CLI — is feature-complete
-> and heavily tested. Experiment tracking is not implemented yet, and
-> the API may still change before 1.0.
+> with scheduled reports, digest-pinned experiment tracking, and a
+> nine-command CLI — is feature-complete
+> and heavily tested. The model registry is the one phase still open,
+> and the API may still change before 1.0.
 
 ## Run it in one minute
 
@@ -147,6 +148,10 @@ features, fit a model, backtest it, forecast ahead, and score it.
   come from the same audited metrics and folds the evaluation stack
   uses, every report pinning its inputs by SHA-256, with calibrated
   alert thresholds and a nightly workflow wired to run them.
+- **Experiment tracking** ([`forecastforge.tracking`](tracking.md)): a
+  file-backed run store (ADR 0004) whose records pin their data frames
+  and artifacts by the same SHA-256 discipline every other component
+  quotes — `pipeline --track`, then `runs list` / `runs show`.
 
 ## Use cases
 
@@ -167,9 +172,9 @@ features, fit a model, backtest it, forecast ahead, and score it.
 **Is it production-ready?**
 It is beta, and the status banner above is the contract: the offline
 evaluation, serving, and monitoring scope is feature-complete and tested
-(586 tests, strict typing), experiment tracking is still a planned
-phase, the API may still change before 1.0, and the README's roadmap
-says so plainly.
+(605 tests, strict typing), the model registry is the remaining
+planned phase, the API may still change before 1.0, and the README's
+roadmap says so plainly.
 
 **Which models are included?**
 `Naive`, `SeasonalNaive`, `MovingAverage`, and `Drift` with no optional
@@ -192,6 +197,7 @@ ForecastForge* section.
 
 - [Serving](serving.md) — the stateless HTTP API, its container, and observed latency.
 - [Monitoring](monitoring.md) — the batch reports, alert thresholds, and the nightly schedule.
+- [Tracking](tracking.md) — the digest-pinned run store and the `runs` commands.
 - [Architecture](architecture.md) — the component boundaries and which are real.
 - [Data pipeline](data-pipeline.md) — sources, loaders, and validation.
 - [Feature engineering](feature-engineering.md) — the transform contract and leakage tests.

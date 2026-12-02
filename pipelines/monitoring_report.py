@@ -43,6 +43,8 @@ from forecastforge.monitoring import (
     PerformanceMonitor,
     evaluate_alerts,
 )
+from forecastforge.monitoring.provenance import frame_digest
+from forecastforge.serving.request_log import frame_from_record, read_request_log
 
 # The fold layout both windows are scored on — the same shape the demos
 # use, so the reference MASE is comparable with the demo backtests.
@@ -88,36 +90,97 @@ def build_series(*, seed: int, length: int) -> pd.DataFrame:
     return fetched.frame
 
 
+def load_served_frame(request_log: Path) -> tuple[pd.DataFrame, str]:
+    """Rebuild the most recent served history from a request log.
+
+    The frame is reconstructed exactly as the serving application built
+    it, then audited: :func:`frame_digest` of the reconstruction must
+    equal the ``history_sha256`` the served response carried, so a
+    truncated, reordered, or hand-edited log fails here instead of
+    silently changing what the monitors compute.
+
+    Returns:
+        The history frame and the served digest it was verified against.
+
+    Raises:
+        SystemExit: When the log is empty or a record fails its digest
+            audit.
+    """
+    records = list(read_request_log(request_log))
+    if not records:
+        raise SystemExit(
+            f"{request_log} carries no served requests; run the API with "
+            "FORECASTFORGE_SERVING_REQUEST_LOG set first"
+        )
+    record = records[-1]
+    frame = frame_from_record(record)
+    recomputed = frame_digest(frame)
+    if recomputed != record.history_sha256:
+        raise SystemExit(
+            f"digest audit failed for the served request at {record.ts}: the log "
+            f"rebuilds to {recomputed[:16]}... but the response pinned "
+            f"{record.history_sha256[:16]}...; the log is not intact"
+        )
+    return frame, record.history_sha256
+
+
 def run_report(
     *,
     out_dir: Path,
     run_id: str,
     seed: int,
+    request_log: Path | None = None,
 ) -> int:
-    """Run both monitors, write reports, return the process exit code."""
-    frame = build_series(seed=seed, length=_REFERENCE_ROWS + _RECENT_ROWS)
+    """Run both monitors, write reports, return the process exit code.
+
+    With ``request_log`` set, the monitored frame is the most recent
+    served history instead of the synthetic generator — the served
+    mode ADR 0003's rollout describes. The windows, monitors,
+    thresholds, and report formats are identical in both modes: the
+    data source is the only thing that changes.
+    """
+    if request_log is not None:
+        frame, served_digest = load_served_frame(request_log)
+        source_block: dict[str, object] = {
+            "mode": "served",
+            "request_log": str(request_log),
+            "history_sha256": served_digest,
+            "rows": len(frame),
+        }
+    else:
+        frame = build_series(seed=seed, length=_REFERENCE_ROWS + _RECENT_ROWS)
+        source_block = {"mode": "synthetic", "seed": seed, "rows": len(frame)}
     if not isinstance(frame.index, pd.DatetimeIndex):
-        raise SystemExit("the synthetic frame must carry a DatetimeIndex")
+        raise SystemExit("the monitored frame must carry a DatetimeIndex")
+    if len(frame) < _REFERENCE_ROWS + _RECENT_ROWS:
+        raise SystemExit(
+            f"the monitored frame carries {len(frame)} rows; the job cuts a "
+            f"{_REFERENCE_ROWS}-row reference and a {_RECENT_ROWS}-row recent "
+            "window, so it needs at least "
+            f"{_REFERENCE_ROWS + _RECENT_ROWS} — serve a longer history or "
+            "lower the window constants"
+        )
 
     # --- drift: PSI over stationary features ----------------------------
     # Price *levels* are non-stationary by construction (the generator
-    # compounds log-returns), so PSI on raw levels would fire on any long
-    # enough window — a false alarm, not a finding. The monitored features
-    # are the ones that should stay distributionally stable when nothing
-    # has changed: the daily log-return and the log of volume.
-    drift_features = pd.DataFrame(
-        {
-            "log_return": np.log(frame["close"] / frame["close"].shift(1)),
-            "log_volume": np.log(frame["volume"]),
-        }
-    ).dropna()
+    # compounds log-returns, and served price histories compound the same
+    # way), so PSI on raw levels would fire on any long enough window —
+    # a false alarm, not a finding. The monitored features are the ones
+    # that should stay distributionally stable when nothing has changed:
+    # the daily log-return, plus the log of volume when the served
+    # history carries it.
+    target = "close" if "close" in frame.columns else frame.columns[0]
+    features: dict[str, pd.Series] = {"log_return": np.log(frame[target] / frame[target].shift(1))}
+    if "volume" in frame.columns:
+        features["log_volume"] = np.log(frame["volume"].astype(float))
+    drift_features = pd.DataFrame(features).dropna()
     drift_reference = drift_features.iloc[: _REFERENCE_ROWS - 1]
     drift_recent = drift_features.iloc[-(_RECENT_ROWS - 1) :]
     drift_monitor = DriftMonitor(reference=drift_reference, threshold=_PSI_MAX)
     drift_report = drift_monitor.check(drift_recent, run_id=run_id)
 
     # --- performance: the same audited folds on both windows ------------
-    close = frame["close"]
+    close = frame[target]
     models = {
         "naive": Naive(horizon=_FOLD_CONFIG.horizon),
         "seasonal_naive": SeasonalNaive(season=5, horizon=_FOLD_CONFIG.horizon),
@@ -147,7 +210,7 @@ def run_report(
     summary = {
         "run_id": run_id,
         "generated_at": stamp,
-        "generator": {"seed": seed, "rows": len(frame)},
+        "source": source_block,
         "reference": drift_monitor.reference_provenance,
         "recent": drift_report.recent,
         "drift": {
@@ -197,9 +260,24 @@ def main(argv: list[str] | None = None) -> int:
         default=2024,
         help="Seed of the synthetic generator (default 2024).",
     )
+    parser.add_argument(
+        "--request-log",
+        type=Path,
+        default=None,
+        help=(
+            "Monitor the most recent served history from this JSONL request "
+            "log instead of the synthetic generator (the served mode the "
+            "monitoring docs describe)."
+        ),
+    )
     args = parser.parse_args(argv)
     run_id = args.run_id or date.today().isoformat()
-    return run_report(out_dir=args.out, run_id=run_id, seed=args.seed)
+    return run_report(
+        out_dir=args.out,
+        run_id=run_id,
+        seed=args.seed,
+        request_log=args.request_log,
+    )
 
 
 if __name__ == "__main__":

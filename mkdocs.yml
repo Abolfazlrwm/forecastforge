@@ -97,10 +97,12 @@ nav:
   - Engineering report: engineering-report.md
   - Serving: serving.md
   - Monitoring: monitoring.md
+  - Tracking: tracking.md
   - Decisions:
       - ADR 0001, src layout: adr/0001-use-src-layout.md
       - ADR 0002, stateless HTTP serving: adr/0002-serve-through-stateless-http.md
       - ADR 0003, batch-evaluation monitoring: adr/0003-monitor-via-batch-evaluation.md
+      - ADR 0004, digest-pinned run tracking: adr/0004-track-runs-as-digest-pinned-directories.md
   - API reference:
       - Overview: api/overview.md
       - Config: api/config.md
@@ -113,6 +115,7 @@ nav:
       - Pipelines: api/pipelines.md
       - Serving: api/serving.md
       - Monitoring: api/monitoring.md
+      - Tracking: api/tracking.md
       - CLI: api/cli.md
 
 copyright: Copyright &copy; 2026 ForecastForge contributors. MIT licensed.
