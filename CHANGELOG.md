@@ -19,12 +19,13 @@ the suite has always enforced is published as a badge on the README.
   layer importing matplotlib, matplotlib importing pyparsing) can only
   surface in an environment that has all of them, which is exactly the
   state a contributor following the bootstrap ends up in.
-- A self-hosted coverage badge. The 3.12 quality leg already fails the build
-  under the 85% `fail_under` gate; its coverage XML is now converted into a
-  shields.io endpoint JSON and committed under `badges/` by a small workflow
-  that runs after CI succeeds on main — no third-party coverage service and
-  no repository secret involved, and the commit is skipped whenever the
-  rounded percentage has not changed.
+- A self-hosted coverage badge. The all-extras CI leg — the only environment
+  that can import the optional model modules and therefore the only one that
+  measures the whole source tree — now captures coverage, and a small
+  workflow converts its 3.12 coverage XML into a shields.io endpoint JSON
+  committed under `badges/` after CI succeeds on main. No third-party
+  coverage service and no repository secret involved, and the commit is
+  skipped whenever the rounded percentage has not changed.
 - A committed `uv.lock` and a "Locked fresh environment" CI leg:
   `uv sync --locked --extra dev --extra models --extra viz` installs one
   known-good resolution into a pristine environment and runs the whole test

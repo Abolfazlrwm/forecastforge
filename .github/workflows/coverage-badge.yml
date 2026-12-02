@@ -1,8 +1,9 @@
 name: Coverage badge
 
 # Publish the coverage badge without a third-party coverage service. The CI
-# quality job uploads the 3.12 coverage XML as an artifact; after CI succeeds
-# on main, this workflow reads that artifact, converts the line rate into a
+# all-extras job is the only leg that can import the optional model modules,
+# so its coverage XML measures the whole source tree; after CI succeeds on
+# main, this workflow reads that artifact, converts the line rate into a
 # shields.io endpoint JSON, and commits it under badges/ on the default
 # branch. The README renders it with img.shields.io/endpoint, so the badge
 # always reflects exactly what CI measured.
@@ -46,7 +47,7 @@ jobs:
       - name: Download the coverage artifact from the triggering CI run
         uses: actions/download-artifact@v7
         with:
-          name: coverage-xml-3.12
+          name: coverage-xml-full-3.12
           path: coverage-artifact
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
