@@ -1,6 +1,6 @@
 # ForecastForge engineering report
 
-**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `d555d7e`, release `0.6.1` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
+**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `cc6284a`, release `0.7.0` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
 
 This report is the closing deliverable of a phased engineering pass over the
 repository. Every number below was verified against the live repository, its
@@ -51,9 +51,10 @@ continue the input series' own cadence or the command refuses the file.
 - MkDocs Material site with a strict build (broken links fail CI): landing
   page, architecture, data pipeline, feature engineering, model comparison,
   the synthetic benchmark report, the real-market benchmark report, CLI
-  guide, development guide, publishing guide, two planned-phase stubs, one
-  accepted ADR, and a ten-page API reference generated with mkdocstrings —
-  24 pages total.
+  guide, development guide, publishing guide, two designed planned-phase
+  pages with their implementation plans, three accepted ADRs, and a
+  ten-page API reference generated with mkdocstrings —
+  26 pages total.
 - The README carries twelve badges, including the live PyPI version, the
   supported Python versions, CodeQL status, and a self-hosted coverage
   badge. A brand mark fronts the README header and the site header.
@@ -141,33 +142,35 @@ the full compute path inside the container on every push.
 | `v0.5.1` | fresh-environment hardening: locked CI leg, self-hosted coverage badge, project logo |
 | `v0.6.0` | the real-market benchmark: SPY, QQQ, and GLD daily closes through the Yahoo connector, with data provenance digests |
 | `v0.6.1` | metadata: the pre-alpha label retired everywhere — beta trove classifier, honest status banners, citation pinned to the release |
+| `v0.7.0` | planning: serving and monitoring designed (ADRs 0002 and 0003), planned-phase pages rewritten as implementation plans, benchmark figure on the landing page |
 
-`0.6.1` is live on PyPI; its wheel and sdist SHA-256 digests
-(`7f410b9e…`, `0a54e1d4…`) are byte-identical to the `SHA256SUMS`
+`0.7.0` is live on PyPI; its wheel and sdist SHA-256 digests
+(`6d98908e…`, `a46d52f0…`) are byte-identical to the `SHA256SUMS`
 attached to the GitHub Release, and the PyPI page publishes PEP 740
 provenance for both artifacts through Trusted Publisher. The chain has
-now carried `v0.4.0`, `v0.5.0`, `v0.5.1`, `v0.6.0`, and `v0.6.1` without
-manual intervention.
+now carried `v0.4.0`, `v0.5.0`, `v0.5.1`, `v0.6.0`, `v0.6.1`, and
+`v0.7.0` without manual intervention.
 
-The `v0.6.1` release also demonstrated a gate working as designed: the
+The `v0.6.1` release demonstrated a gate working as designed: the
 version bump without a lock refresh made the locked fresh-environment
 leg fail with exactly the error `uv sync --locked` exists to raise, and
 the fix was the one re-lock line the engineering report predicts it
-costs.
+costs. `v0.7.0` shipped the re-lock inside the release commit, and the
+release commit passed the locked leg on the first try.
 
 ## 4. Verification evidence
 
 | Claim | Evidence |
 | --- | --- |
-| CI green | 16 checks on the release commit `7eeeed0` — 15 green, and the locked fresh-environment leg correctly red on the stale lock; after the one-line re-lock (`d555d7e`) the full push-time set of 12 checks is green: quality ×2, full-suite-with-all-extras ×2, locked fresh environment, benchmark smoke ×2, Docker, CodeQL, pip-audit, coverage badge, uv graph |
-| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.6.1` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and PEP 740 provenance in the simple index |
-| Checksum integrity | PyPI digests `7f410b9e…` (wheel) and `0a54e1d4…` (sdist) match the release `SHA256SUMS` exactly |
-| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.6.1` wheel was additionally installed from its release asset into a fresh venv and exercised end to end — CLI pipeline, seasonal-naive forecast, three-model backtest |
+| CI green | 15 checks on the release commit `cc6284a` — 14 green, one coverage-badge run correctly skipped because its trigger was the tag rather than the all-extras leg, none red; the locked leg passed inside the release commit itself because `v0.7.0` shipped the re-lock with the version bump |
+| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.7.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and PEP 740 provenance in the simple index |
+| Checksum integrity | PyPI digests `6d98908e…` (wheel) and `a46d52f0…` (sdist) match the release `SHA256SUMS` exactly |
+| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.7.0` wheel was additionally installed from its release asset into a fresh venv and exercised end to end — CLI pipeline, seasonal-naive forecast, three-model backtest |
 | Full-environment behaviour | the all-extras job runs all 497 tests with statsmodels, lightgbm, and matplotlib installed |
 | Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green and the site is deployed on every push |
 | Benchmark honesty | both published tables report naive as the tie-winner and explain why; the market report additionally pins its data frames by SHA-256 |
 | Coverage badge | `badges/coverage.json` on main, generated from the all-extras leg's coverage XML and rendered by shields.io at 98%; the 85% gate sits beneath it |
-| Locked resolution | `uv sync --locked` installs the committed `uv.lock` in a pristine environment and the whole suite runs against it on every push; during `v0.6.1` it caught a version bump made without a re-lock and failed the build until the lock was refreshed |
+| Locked resolution | `uv sync --locked` installs the committed `uv.lock` in a pristine environment and the whole suite runs against it on every push; during `v0.6.1` it caught a version bump made without a re-lock, and `v0.7.0` adopted the fix — the re-lock now ships inside the release commit |
 
 ## 5. External requirements (owner-side)
 
@@ -195,8 +198,12 @@ costs.
   other asset classes and intraday cadences are unmeasured, and the
   overlapping-folds caveat keeps the real-market verdicts descriptive
   rather than inferential.
-- **Planned phases not started.** Serving and monitoring pages are stubs by
-  design; the library is offline-evaluation scoped.
+- **Planned phases designed, not implemented.** Serving (ADR 0002:
+  stateless HTTP with fit-per-request semantics) and monitoring (ADR
+  0003: scheduled batch evaluation reusing the audited metrics) are
+  recorded decisions with implementation plans in
+  `docs/serving.md` and `docs/monitoring.md`; no serving or monitoring
+  code exists yet, and the library remains offline-evaluation scoped.
 - **Coverage breadth.** Coverage is gated at 85% and the badge reports
   the whole-tree 98% that only the all-extras leg can measure; the
   core-only legs skip it so their import-interaction signal stays clean.
@@ -207,7 +214,7 @@ costs.
 | --- | --- | --- |
 | Engineering & packaging | A− | src layout honoured by the wheel, strict typing, honest annotations |
 | Command-line interface | A− | eight deterministic subcommands on a shared option set |
-| Documentation | A | 24 strict-built pages, live site, twelve-badge README, brand mark |
+| Documentation | A | 26 strict-built pages, live site, twelve-badge README, brand mark, designed planned-phase pages |
 | Security | A− | CodeQL, scheduled pip-audit, pinned permissions, unprivileged image |
 | Release engineering | A | tag → GitHub Release → PyPI, OIDC, checksums verified |
 | Deployment | A− | real image, smoke-tested in CI |
