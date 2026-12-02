@@ -32,9 +32,14 @@ environment instead of depending on a warm CI dependency cache.
   commands locally. This closes the detection gap behind three past
   fresh-environment breakages that stayed invisible until a clean-room
   install.
+- A project logo: an indigo mark showing an observed path, its dashed
+  forecast continuation, and the confidence cone over it. It appears in the
+  README header and the documentation site header (`theme.logo`).
 
 ### Fixed
 
+- The documentation landing page FAQ quoted a stale test count (448); it now
+  says 473, the number the suite actually reports.
 - Test collection on fresh environments: pyparsing >= 3.3 deprecation
   warnings raised inside matplotlib's fontconfig parser no longer fail the
   suite under the warnings-as-errors policy. The filter is message-scoped
