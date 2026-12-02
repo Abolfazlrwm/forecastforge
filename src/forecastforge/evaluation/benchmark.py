@@ -202,10 +202,19 @@ def build_models(config: BenchmarkConfig) -> dict[str, Forecaster]:
         The four dependency-free baselines, plus ETS, ARIMA, and LightGBM when
         their extra is installed.
     """
-    horizon = config.horizon
+    return _models_for(horizon=config.horizon, season=config.season)
+
+
+def _models_for(*, horizon: int, season: int) -> dict[str, Forecaster]:
+    """Build the model set from a horizon and a seasonal period.
+
+    Split out of :func:`build_models` so the real-market benchmark can run the
+    exact same model set without constructing a synthetic-shaped config. The
+    two benchmarks must not drift apart: any model added here runs in both.
+    """
     models: dict[str, Forecaster] = {
         "naive": Naive(horizon=horizon),
-        "seasonal_naive": SeasonalNaive(season=config.season, horizon=horizon),
+        "seasonal_naive": SeasonalNaive(season=season, horizon=horizon),
         "moving_average": MovingAverage(window=20, horizon=horizon),
         "drift": Drift(window=20, horizon=horizon),
     }
