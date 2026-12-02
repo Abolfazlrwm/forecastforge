@@ -5,6 +5,55 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-03
+
+Phase 5 closes. The model registry — the second half the tracking ADR
+deliberately left open — ships on the same discipline as everything
+else: file-backed records, one digest formula, byte-level verification,
+no server, no copied artifacts, no new dependency.
+
+### Added
+
+- The model registry (ADR 0005): `forecastforge.registry` — a
+  file-backed set of named models (`ModelRegistry`, default
+  `mlregistry/`, git-ignored) whose versions are **pointers** into the
+  ADR 0004 run store: run id, artifact name, and the SHA-256 the run's
+  frozen record already pinned. Nothing is copied; the run record stays
+  the single source of truth. `verify()` re-hashes the pointed-to bytes
+  and reports `verified` / `drifted` / `missing` — the release-checksum
+  discipline applied to a model pointer. `promote()` moves the
+  `staging` / `production` pointers; version blocks are append-only and
+  registrations require a **finished** run, so a registration can only
+  cite a frozen record.
+- JSON round-tripping for the fitted baselines (ADR 0005's artifact
+  story): `Forecaster` grows a `supports_serialization` flag, the four
+  baselines implement `to_dict()` / `from_dict()` over their
+  configuration and fitted state, and `registry.save_model` /
+  `registry.load_model` round-trip a fitted model through one stable
+  JSON file — the same fitted state hashes to the same SHA-256 on every
+  save. The optional ETS/ARIMA/LightGBM models refuse the round trip
+  with a clear error rather than writing a degraded record. The full
+  path — fit, track, pin, register, verify, reload, predict — runs
+  without a server, and reloaded models predict exactly what the
+  originals did.
+- A `registry` CLI subcommand (`registry list`, `registry show`,
+  `registry register`, `registry verify`, `registry promote`) over the
+  same option conventions as `runs`. `registry register` verifies as it
+  registers; `registry verify` exits `0` only on `verified`, so a
+  scripted audit can branch on the exit code.
+- ADR 0005 records the decision: pointer-based over server-backed or
+  copy-based registries, and why registration demands a frozen run.
+
+### Changed
+
+- Docs: the new [Model registry](https://abolfazlrwm.github.io/forecastforge/registry/)
+  page, the `forecastforge.registry` API reference, ADR 0005, and
+  reconciliation of the architecture, tracking, index, CLI, and README
+  pages — phase 5 is now closed everywhere it was marked open.
+- `pipeline --track`'s run records, the run store, and the registry
+  share the `TrackingError` domain; nothing else changed on the
+  tracking surface.
+
 ## [0.10.0] - 2026-12-03
 
 Phase 5's first half ships — experiment tracking as a digest-pinned run
