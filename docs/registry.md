@@ -20,9 +20,9 @@ from forecastforge.registry import ModelRegistry, load_model, save_model
 
 registry = ModelRegistry()  # mlregistry/
 registry.register("spy-drift", run_id, "model.json", description="drift on SPY closes")
-registry.verify("spy-drift")                        # re-hash the pointed-to bytes
+registry.verify("spy-drift")  # re-hash the pointed-to bytes
 registry.promote("spy-drift", 1, "production")
-registry.load("spy-drift", stage="production")      # the promoted version
+registry.load("spy-drift", stage="production")  # the promoted version
 ```
 
 The record lives at `mlregistry/<name>/model.json` — plain text, diffable,
@@ -51,19 +51,19 @@ from forecastforge.models import Drift
 from forecastforge.registry import load_model, save_model
 from forecastforge.tracking import RunStore
 
-model = Drift(window=20, horizon=7).fit(history)          # 1. fit
-store = RunStore()                                        # 2. track
+model = Drift(window=20, horizon=7).fit(history)  # 1. fit
+store = RunStore()  # 2. track
 run = store.start_run("pipeline", params={"window": 20})
-save_model(model, "model.json")                           # 3. pin
+save_model(model, "model.json")  # 3. pin
 run.log_artifact("model.json", name="model.json")
 run.finish()
 
-registry = ModelRegistry()                                # 4-5. register + verify
+registry = ModelRegistry()  # 4-5. register + verify
 registry.register("spy-drift", run.run_id, "model.json")
 registry.verify("spy-drift")
 
 restored = load_model(run.directory / "artifacts" / "model.json")  # 6. reload
-restored.predict()                                        # 7. predict — identical values
+restored.predict()  # 7. predict — identical values
 ```
 
 The serialization is stable for a given fitted state, so the pinned
