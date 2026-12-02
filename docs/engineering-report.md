@@ -1,6 +1,6 @@
 # ForecastForge engineering report
 
-**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `edc1292`, release `0.6.0` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
+**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `d555d7e`, release `0.6.1` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
 
 This report is the closing deliverable of a phased engineering pass over the
 repository. Every number below was verified against the live repository, its
@@ -140,25 +140,34 @@ the full compute path inside the container on every push.
 | `v0.5.0` | `compare` subcommand, model ranking, per-step error reports, PyPI install documentation |
 | `v0.5.1` | fresh-environment hardening: locked CI leg, self-hosted coverage badge, project logo |
 | `v0.6.0` | the real-market benchmark: SPY, QQQ, and GLD daily closes through the Yahoo connector, with data provenance digests |
+| `v0.6.1` | metadata: the pre-alpha label retired everywhere — beta trove classifier, honest status banners, citation pinned to the release |
 
-`0.6.0` is live on PyPI; its wheel and sdist SHA-256 digests
-(`02626448…`, `3cb6d647…`) are byte-identical to the `SHA256SUMS`
-attached to the GitHub Release. The chain has now carried `v0.4.0`,
-`v0.5.0`, `v0.5.1`, and `v0.6.0` without manual intervention.
+`0.6.1` is live on PyPI; its wheel and sdist SHA-256 digests
+(`7f410b9e…`, `0a54e1d4…`) are byte-identical to the `SHA256SUMS`
+attached to the GitHub Release, and the PyPI page publishes PEP 740
+provenance for both artifacts through Trusted Publisher. The chain has
+now carried `v0.4.0`, `v0.5.0`, `v0.5.1`, `v0.6.0`, and `v0.6.1` without
+manual intervention.
+
+The `v0.6.1` release also demonstrated a gate working as designed: the
+version bump without a lock refresh made the locked fresh-environment
+leg fail with exactly the error `uv sync --locked` exists to raise, and
+the fix was the one re-lock line the engineering report predicts it
+costs.
 
 ## 4. Verification evidence
 
 | Claim | Evidence |
 | --- | --- |
-| CI green | 16 checks on `edc1292`: quality ×2, full-suite-with-all-extras ×2, locked fresh environment, benchmark smoke ×2, Docker, CodeQL, pip-audit, coverage badge, docs build+deploy, Release build+attach, PyPI publish |
-| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.6.0` with wheel and sdist |
-| Checksum integrity | PyPI digests `02626448…` (wheel) and `3cb6d647…` (sdist) match the release `SHA256SUMS` exactly |
-| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info` |
+| CI green | 16 checks on the release commit `7eeeed0` — 15 green, and the locked fresh-environment leg correctly red on the stale lock; after the one-line re-lock (`d555d7e`) the full push-time set of 12 checks is green: quality ×2, full-suite-with-all-extras ×2, locked fresh environment, benchmark smoke ×2, Docker, CodeQL, pip-audit, coverage badge, uv graph |
+| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.6.1` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and PEP 740 provenance in the simple index |
+| Checksum integrity | PyPI digests `7f410b9e…` (wheel) and `0a54e1d4…` (sdist) match the release `SHA256SUMS` exactly |
+| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.6.1` wheel was additionally installed from its release asset into a fresh venv and exercised end to end — CLI pipeline, seasonal-naive forecast, three-model backtest |
 | Full-environment behaviour | the all-extras job runs all 497 tests with statsmodels, lightgbm, and matplotlib installed |
 | Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green and the site is deployed on every push |
 | Benchmark honesty | both published tables report naive as the tie-winner and explain why; the market report additionally pins its data frames by SHA-256 |
 | Coverage badge | `badges/coverage.json` on main, generated from the all-extras leg's coverage XML and rendered by shields.io at 98%; the 85% gate sits beneath it |
-| Locked resolution | `uv sync --locked` installs the committed `uv.lock` in a pristine environment and the whole suite runs against it on every push |
+| Locked resolution | `uv sync --locked` installs the committed `uv.lock` in a pristine environment and the whole suite runs against it on every push; during `v0.6.1` it caught a version bump made without a re-lock and failed the build until the lock was refreshed |
 
 ## 5. External requirements (owner-side)
 
