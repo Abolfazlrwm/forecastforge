@@ -2,11 +2,12 @@
 
 !!! info "Status"
 
-    **Implemented.** The stateless HTTP API ships in
+    **Implemented and deployable.** The stateless HTTP API ships in
     `src/forecastforge/serving/` per
     [ADR 0002](adr/0002-serve-through-stateless-http.md), behind the
-    `serving` extra. The `docker/app/` container context is reserved for
-    phase 7.
+    `serving` extra, with its own container (`docker/app/Dockerfile`), a
+    compose service, and a CI job that exercises the real HTTP surface
+    (see [Rollout status](#rollout-status)).
 
 ## What was built
 
@@ -85,19 +86,59 @@ cadence. The error mapping is mechanical:
   but real. The `/metrics` endpoint's `ff_forecast_duration_seconds`
   summary records the observed per-model fit+predict cost instead of
   guessing budgets.
-- **Container**: the reserved `docker/app/` context builds an
-  unprivileged image on the existing pattern; the compose service lands
-  with phase 7.
+- **Container**: the `docker/app/` context builds an unprivileged image
+  on the existing CLI-image pattern: the `serving` extra, uvicorn bound
+  to :8000 with one worker, and a `HEALTHCHECK` against `/v1/health`.
+  The compose file defines it as the `serving` service
+  (`docker compose up serving`), and CI builds and smoke-tests the image
+  over real HTTP on every push.
 - **Observability**: access logs carry request-scoped correlation IDs
   (`X-Request-ID` in/out, wired into `configs/logging.yaml`), and the
   Prometheus-format `/metrics` endpoint is consumed by the monitoring
   design in [ADR 0003](adr/0003-monitor-via-batch-evaluation.md).
 
+## Observed latency
+
+`examples/05_serving_latency.py` drives the real request path — payload
+parsing, `TimeSeries` validation, fit, predict, response validation —
+and reports the distribution per model and history size. Re-run it on
+your hardware; the shape (near-linear in history length, baselines
+indistinguishable because the request path dominates at small sizes) is
+the reproducible part, not the absolute values.
+
+Measured on a 2-vCPU x86_64 Linux container, Python 3.12, 30 requests
+cell after 5 warmups, horizon 5:
+
+| history rows | model | p50 (ms) | p95 (ms) | requests/s |
+| --- | --- | --- | --- | --- |
+| 500 | naive | 10.3 | 10.8 | 97 |
+| 500 | seasonal_naive | 10.3 | 10.7 | 97 |
+| 500 | moving_average | 10.5 | 11.0 | 95 |
+| 500 | drift | 10.3 | 12.1 | 89 |
+| 2,000 | naive | 21.0 | 22.3 | 44 |
+| 2,000 | seasonal_naive | 21.7 | 22.3 | 42 |
+| 2,000 | moving_average | 21.8 | 22.5 | 42 |
+| 2,000 | drift | 22.0 | 22.4 | 42 |
+| 10,000 | naive | 80.7 | 137.7 | 12 |
+| 10,000 | seasonal_naive | 81.6 | 140.9 | 11 |
+| 10,000 | moving_average | 81.2 | 139.1 | 11 |
+| 10,000 | drift | 80.6 | 136.4 | 11 |
+
+Every request pays the full fit — that is the stateless contract, and
+the p95 spread at 10,000 rows is the honest price of it. A deployment
+that wants tighter tail latency should cache *payload digests*
+(`history_sha256` makes that safe: same digest, same response) rather
+than fitted state.
+
 ## Rollout status
 
 1. ✅ The API surface above ships in `src/forecastforge/serving/`, with
    network-free `TestClient` contract tests in `tests/serving/`.
-2. ⏳ The image build and an end-to-end API smoke gate on the CI push
-   path land with the phase 7 container work.
-3. ⏳ The compose service and the monitoring rollout wiring are phase 7
-   and phase 8 deployment work ([ADR 0003](adr/0003-monitor-via-batch-evaluation.md)).
+2. ✅ The `docker/app/` image builds, boots, and answers real HTTP: CI's
+   `serving-image` job runs it, waits for `/v1/health`, posts a real
+   forecast, and checks the 404 mapping over a socket.
+3. ✅ The compose `serving` service (`docker-compose.yml`) exposes the
+   API on `localhost:8000` with no volumes and no stored state.
+4. ⏳ Horizontal scaling and a persistent-transport hardening (TLS,
+   rate limits) belong to a real deployment; the stateless contract
+   keeps them orthogonal to this code.

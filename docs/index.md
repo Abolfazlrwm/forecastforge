@@ -14,11 +14,16 @@ work that has to be trustworthy: features that cannot leak the future, a
 backtester whose fold boundaries are audited, metrics computed against
 hand-computed values, and a benchmark that reports ties as ties.
 
-> [!WARNING]
-> **ForecastForge is beta.** Experiment tracking, a serving layer, and
-> monitoring are not implemented yet. What is here — the data layer, feature
-> engineering, models, and evaluation — is complete and tested, and the API
-> may still change before 1.0.
+> [!IMPORTANT]
+> **Status: BETA.** The shipped scope — data ingestion (synthetic source,
+> file loaders, and an optional Yahoo Finance connector), a leakage-safe
+> feature engineering framework, a forecaster interface with four
+> baselines and three optional models, a walk-forward backtester, the
+> reproducible synthetic and real-market benchmarks, a stateless HTTP
+> serving API with its own container, batch drift/performance monitoring
+> with scheduled reports, and an eight-command CLI — is feature-complete
+> and heavily tested. Experiment tracking is not implemented yet, and
+> the API may still change before 1.0.
 
 ## Run it in one minute
 
@@ -31,6 +36,22 @@ Every path below is fully offline and deterministic.
     forecastforge pipeline --seed 3 --length 600 \
         --initial-train 252 --models naive,drift
     ```
+
+=== "HTTP API in one minute"
+
+    ```bash
+    pip install "forecastforge[serving]"
+    uvicorn forecastforge.serving.app:app --port 8000
+    # in another shell:
+    curl -s -X POST http://localhost:8000/v1/forecast \
+        -H 'Content-Type: application/json' \
+        -d '{"series": [{"timestamp": "2026-12-01T00:00:00Z", "close": 100},
+                         {"timestamp": "2026-12-02T00:00:00Z", "close": 101}],
+             "model": "naive", "horizon": 3}'
+    ```
+
+    The response carries the history digest and the forecast rows; the
+    [serving page](serving.md) documents the full surface.
 
 === "pip (from a checkout)"
 
@@ -116,6 +137,16 @@ features, fit a model, backtest it, forecast ahead, and score it.
 - **Command line** ([`forecastforge.cli`](cli.md)): the same stages from a
   terminal — validate files, generate data, engineer features, backtest,
   and forecast the steps ahead, every failure scriptable via exit codes.
+- **Serving** ([`forecastforge.serving`](serving.md)): a stateless HTTP
+  API (FastAPI/uvicorn) behind the `[serving]` extra — fit-per-request,
+  the `TimeSeries` contract at the boundary, mechanical error mapping,
+  Prometheus-format `/metrics`, and a container (`docker compose up
+  serving`) with CI exercising the real socket.
+- **Monitoring** ([`forecastforge.monitoring`](monitoring.md)): scheduled
+  batch drift (PSI) and degradation (MASE-ratio) reports whose numbers
+  come from the same audited metrics and folds the evaluation stack
+  uses, every report pinning its inputs by SHA-256, with calibrated
+  alert thresholds and a nightly workflow wired to run them.
 
 ## Use cases
 
@@ -127,14 +158,18 @@ features, fit a model, backtest it, forecast ahead, and score it.
   against the `TimeSeries` contract and exits non-zero on failure.
 - **Teach or review leakage-safe machine learning**: each stage's
   documentation explains the rule it enforces and why the rule exists.
+- **Serve forecasts without owning a stateful server**: POST the history,
+  get the forecast plus the digest that pins it — restart-safe,
+  horizontally scalable, and auditable from the request alone.
 
 ## FAQ
 
 **Is it production-ready?**
-It is beta, and the warning above is the contract: the offline evaluation
-scope is feature-complete and tested (497 tests, strict typing), but
-experiment tracking, serving, and monitoring are planned phases, the API
-may still change before 1.0, and the README's roadmap says so plainly.
+It is beta, and the status banner above is the contract: the offline
+evaluation, serving, and monitoring scope is feature-complete and tested
+(586 tests, strict typing), experiment tracking is still a planned
+phase, the API may still change before 1.0, and the README's roadmap
+says so plainly.
 
 **Which models are included?**
 `Naive`, `SeasonalNaive`, `MovingAverage`, and `Drift` with no optional
@@ -155,6 +190,8 @@ ForecastForge* section.
 
 ## Where to go next
 
+- [Serving](serving.md) — the stateless HTTP API, its container, and observed latency.
+- [Monitoring](monitoring.md) — the batch reports, alert thresholds, and the nightly schedule.
 - [Architecture](architecture.md) — the component boundaries and which are real.
 - [Data pipeline](data-pipeline.md) — sources, loaders, and validation.
 - [Feature engineering](feature-engineering.md) — the transform contract and leakage tests.

@@ -141,8 +141,9 @@ Design principles guiding future implementation phases:
   raw, interim, processed, and external datasets kept in clearly
   separated `data/` subdirectories to prevent accidental mutation of
   source data.
-- Containerization (`docker/`, `docker-compose.yml`) will formalize the
-  runtime environment once services exist to containerize.
+- Containerization (`docker/`, `docker-compose.yml`) formalizes the
+  runtime environment: the CLI image predates the services, and the
+  serving API image (ADR 0002) now exists alongside it.
 - Significant, hard-to-reverse architectural choices are recorded as
   ADRs under [`docs/adr/`](docs/adr/); see
   [0001-use-src-layout.md](docs/adr/0001-use-src-layout.md) for the
@@ -191,10 +192,12 @@ forecastforge/
 │   ├── monitoring.md
 │   ├── api/                   # Generated API reference (mkdocstrings)
 │   └── adr/                   # Architectural Decision Records
-├── pipelines/                 # Orchestration definitions (see src/forecastforge/pipelines)
+├── pipelines/                 # Deployment-side batch jobs (the ADR 0003 monitoring report)
 ├── notebooks/                 # Exploratory notebooks (not for production code)
 ├── docker/                    # Container build contexts
-│   └── Dockerfile             # CLI image: run the demos without installing anything
+│   ├── Dockerfile             # CLI image: run the demos without installing anything
+│   └── app/
+│       └── Dockerfile         # Serving API image (ADR 0002): uvicorn on :8000
 ├── scripts/                   # Developer & operational scripts
 │   ├── bootstrap.sh           # Local setup (POSIX)
 │   └── bootstrap.ps1          # Local setup (Windows/PowerShell)
@@ -214,7 +217,7 @@ forecastforge/
 ├── pyproject.toml             # Packaging, dependency, and tool configuration
 ├── mkdocs.yml                 # Documentation site configuration (Material)
 ├── Makefile                   # Common developer workflows
-├── docker-compose.yml         # Run-once CLI service wrapping the Docker image
+├── docker-compose.yml         # CLI run-once service + the serving API service
 ├── .pre-commit-config.yaml    # Pre-commit hook configuration
 ├── CONTRIBUTING.md            # Contribution guide
 ├── CODE_OF_CONDUCT.md         # Contributor Covenant v2.1
@@ -227,8 +230,10 @@ forecastforge/
 
 ## Current Status
 
-This repository is in the **orchestration phase**. What exists
-today:
+This repository is in the **deployment and release phase**: the pipeline,
+the evaluation stack, the serving API, and the monitoring batch machinery
+are implemented, tested, containerized, and published to PyPI on every
+`v*` tag. What exists today:
 
 - A `src`-layout Python package (`forecastforge`) with its full planned
   subpackage structure. The `core`, `schemas`, `data`, `features`, `models`,
@@ -304,8 +309,10 @@ today:
   verifies them in a clean environment, attaches them (with SHA256 checksums)
   to the GitHub release with notes extracted from the changelog, and publishes
   the package to PyPI when the release goes out (see [docs/publishing.md](docs/publishing.md)).
-- A CLI Docker image (`.github/workflows/ci.yml` builds and smoke-tests it)
-  so the demos run without installing anything.
+- A CLI Docker image and a serving API image (`.github/workflows/ci.yml`
+  builds and smoke-tests both, the latter over real HTTP) so the demos
+  run without installing anything and the API boots without writing a
+  Dockerfile.
 - Pre-commit hooks, Dependabot, YAML issue forms, a pull request
   template, and community health files (`CONTRIBUTING.md`,
   `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`).
@@ -318,8 +325,9 @@ today:
 What does **not** exist yet (by design):
 
 - Experiment tracking and a model registry.
-- Serving, tracking, or monitoring containers (the Docker image stops at
-  the CLI; the platform stack is a future phase).
+- TLS termination, rate limiting, and horizontal-scaling plumbing for the
+  serving API — deployment infrastructure that stays outside the library
+  and outside the images.
 
 ## What works today
 
@@ -337,6 +345,18 @@ The same flow, without installing anything, through the CLI image:
 ```bash
 docker build -t forecastforge .
 docker run --rm forecastforge pipeline --seed 3 --length 600 --initial-train 252 --models naive,drift
+```
+
+And the serving API, without installing anything, through its own image:
+
+```bash
+docker build --file docker/app/Dockerfile --tag forecastforge-serving .
+docker run --rm -p 8000:8000 forecastforge-serving
+curl -s http://localhost:8000/v1/health
+curl -s -X POST http://localhost:8000/v1/forecast -H 'Content-Type: application/json' \
+    -d '{"series": [{"timestamp": "2026-12-01T00:00:00Z", "close": 100}, \
+                     {"timestamp": "2026-12-02T00:00:00Z", "close": 101}], \
+         "model": "naive", "horizon": 3}'
 ```
 
 The first demo uses the deterministic synthetic generator (`SyntheticSource`)

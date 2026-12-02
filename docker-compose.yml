@@ -1,21 +1,29 @@
-# Compose wrapper around the ForecastForge CLI image (docker/Dockerfile).
+# Compose wrapper around the ForecastForge container images.
 #
-# ForecastForge has no long-running services yet — serving, tracking, and
-# monitoring are future phases (see the roadmap) — so this file defines one
-# run-once service: `docker compose run` executes a single CLI command
-# against the local image and exits. The repository's `data/` directory is
-# mounted at /work/data, so files written by the container land in the
-# checkout rather than inside the image.
+# Two services:
+#
+# * `forecastforge` — the run-once CLI image: `docker compose run` executes
+#   a single CLI command and exits. The repository's `data/` directory is
+#   mounted at /work/data, so files written by the container land in the
+#   checkout rather than inside the image.
+# * `serving` — the stateless HTTP API image (ADR 0002): a long-running
+#   uvicorn server on localhost:8000 with no stored state. Every forecast
+#   request carries its own history, so there is no volume to mount and
+#   no database to attach. Experiment tracking remains a future phase
+#   (see the README roadmap); monitoring reuses the API's `/metrics`
+#   endpoint and the batch jobs, not a resident daemon.
 #
 # Build and run:
 #   docker compose build
+#   docker compose up serving            # the HTTP API on :8000
+#   curl -s http://localhost:8000/v1/health
 #   docker compose run --rm forecastforge info
 #   docker compose run --rm forecastforge generate --symbol SPY --seed 2024 \
 #       --length 504 --output data/demo/spy.csv
 #   docker compose run --rm forecastforge backtest data/demo/spy.csv \
 #       --horizon 5 --initial-train 252 --models naive,drift
 #
-# The image runs as an unprivileged user (uid 1000). If the mounted
+# The images run as an unprivileged user (uid 1000). If a mounted
 # directory is not writable by that uid on the host, pass the host ids:
 #   docker compose run --rm --user "$(id -u):$(id -g)" forecastforge info
 
@@ -29,3 +37,16 @@ services:
       - ./data:/work/data
     # Default command; override it with the subcommand you want to run.
     command: ["info"]
+
+  serving:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+    image: forecastforge-serving:local
+    ports:
+      - "8000:8000"
+    # The image's HEALTHCHECK probes /v1/health; compose can rely on it.
+    # Environment overrides for the documented request limits:
+    # environment:
+    #   FORECASTFORGE_SERVING_MAX_HISTORY_ROWS: 100000
+    #   FORECASTFORGE_SERVING_MAX_HORIZON: 128
