@@ -254,13 +254,12 @@ first run.
   deployment, and registry-shaped serving (fitted artifacts, versioned
   models) waits for phase 5's model registry.
 - **Monitoring boundary.** The batch machinery — PSI drift, degradation
-  re-scoring, pinned reports, alert thresholds — ships in `0.8.0`, and
-  `0.9.0` wired the schedule on this deployment's side: a nightly
-  workflow runs the calibrated batch job and a threshold breach fails
-  the run, so the workflow-failure notification is the alert channel.
-  Remaining scope: repointing the job at served histories needs the
-  deployment's request-log plumbing, and alert routing beyond GitHub's
-  notifications stays with the operator.
+  re-scoring, pinned reports, alert thresholds — ships in `0.8.0`,
+  `0.9.0` wired the schedule on this deployment's side, and `0.10.0`
+  closed the last rollout item: the job can run over what the API
+  actually served, audited against the digest the response pinned.
+  Remaining scope: alert routing beyond GitHub's notifications stays
+  with the operator.
 - **Tracking boundary.** The run store (ADR 0004) is deliberately not a
   service: single-process usage is the supported surface, and the
   model registry — phase 5's second half, a registered model as a
