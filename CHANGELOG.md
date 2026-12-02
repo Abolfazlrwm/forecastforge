@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-02
+
+The benchmark leaves the generator: the same models, walk-forward layout, and
+feature pipeline now run over real market history, closing the one honest gap
+the synthetic report could not — what happens on prices that nobody generated.
+
+### Added
+
+- `forecastforge.evaluation.market_benchmark`, a real-market benchmark module.
+  It fetches daily closes through the optional Yahoo Finance connector (the
+  `data` extra, cached to Parquet) and runs the identical evaluation path the
+  synthetic benchmark uses — the model set is built by the same
+  `build_models` call, and a test feeds both benchmarks the same series and
+  requires identical scores to the last bit, so the two reports cannot drift.
+- Data provenance in every market report: symbol, source, row count, window,
+  fetch date, and a SHA-256 of the exact frame the scores were computed on.
+  A market series is a vendor record rather than a seed, so the digest is
+  what makes a rerun auditable — a revision of adjusted history shows up as
+  a changed hash instead of silently different numbers.
+- An honesty rule for a single series: a model counts as better than naive
+  only when its mean fold MASE sits at least one fold standard deviation
+  below the naive mean, with an explicit caveat that overlapping folds make
+  the spread descriptive, not inferential.
+- A CLI entry point (`python -m forecastforge.evaluation.market_benchmark`)
+  with `--symbols`, `--start`, `--end`, and cache controls, plus a
+  `make market-benchmark` target.
+- A committed real-market report over SPY, QQQ, and GLD (2,996 daily closes
+  each, 2015-01-02 through 2026-12-01), wired into the documentation site
+  nav as "Real-market benchmark" and summarized in the README and the model
+  comparison guide. The measured result matches the synthetic one: no model
+  beats the naive forecast on any of the three.
+- 24 network-free tests for the new module (497 total in the suite): config
+  validation, result shape, provenance digests, rendering, the CLI, and the
+  cross-benchmark consistency guarantee.
+
+### Changed
+
+- `forecastforge.evaluation.benchmark.build_models` now delegates to an
+  internal `_models_for(horizon=, season=)` helper so both benchmarks build
+  their model set from one place. The public signature and behaviour are
+  unchanged.
+
 ## [0.5.1] - 2026-12-02
 
 Fresh-environment hardening and QA visibility: CI now installs a committed
