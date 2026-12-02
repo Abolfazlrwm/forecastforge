@@ -16,12 +16,21 @@ Implemented:
   * Evaluation: MAE, RMSE, sMAPE, MASE, directional accuracy, interval
     coverage, a leakage-safe walk-forward backtester, and a reproducible
     benchmark.
+  * Serving (ADR 0002): a stateless HTTP API behind the ``[serving]``
+    extra — fit-per-request semantics, the ``TimeSeries`` contract at the
+    boundary, an OpenAPI schema, Prometheus-format ``/metrics``, and
+    request-scoped correlation IDs.
+  * Monitoring (ADR 0003): batch evaluation machinery — population
+    stability index for data drift, degradation re-scoring through the
+    audited backtester, reports that pin their inputs by SHA-256, and
+    threshold-based alert rules.
   * Orchestration: a seed-to-backtest ``pipelines`` module and the
     ``forecastforge`` console script (``info``, ``validate``, ``generate``,
     ``features``, ``backtest``, ``compare``, ``forecast``, ``pipeline``).
 
 Still planned:
-  * Experiment tracking, serving, monitoring, and containerised deployment.
+  * Experiment tracking and containerised deployment. Serving (ADR 0002)
+    and monitoring (ADR 0003) are implemented.
 
 This module exposes package metadata so that the package is importable and
 its version can be introspected by tooling (pip, build backends, CI, docs).
