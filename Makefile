@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lock lock-check lint format typecheck test demo benchmark benchmark-fast docs-build docs-serve clean run-precommit
+.PHONY: help install lock lock-check lint format typecheck test demo benchmark market-benchmark benchmark-fast docs-build docs-serve clean run-precommit
 
 # Pick the interpreter automatically, but honor an explicit override.
 # On Windows the virtualenv lives at .venv/Scripts/python.exe; on POSIX it is
@@ -63,6 +63,9 @@ demo: ## Run the end-to-end offline demo through the CLI (writes data/demo/).
 
 benchmark: ## Run the offline model benchmark and refresh docs/assets (needs [models,viz]).
 	$(PYTHON) -m forecastforge.evaluation.benchmark
+
+market-benchmark: ## Run the real-market benchmark on Yahoo Finance closes (needs [data,models,viz] and network).
+	$(PYTHON) -m forecastforge.evaluation.market_benchmark --symbols SPY QQQ GLD
 
 benchmark-fast: ## Reduced benchmark for CI smoke checks (1 seed, short series, no plot).
 	$(PYTHON) -m forecastforge.evaluation.benchmark --fast --no-plot
