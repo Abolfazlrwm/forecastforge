@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forecastforge.core.errors import DataValidationError
+from forecastforge.core.errors import DataValidationError, MissingOptionalDependencyError
 from forecastforge.data import SyntheticConfig, SyntheticSource
 from forecastforge.models.statistical import ARIMAForecaster, ETSForecaster
 
@@ -101,7 +101,10 @@ def test_a_missing_dependency_names_the_extra(
     # the model has to fail with the actionable message rather than an obscure
     # AttributeError on a NoneType.
     monkeypatch.setattr(f"forecastforge.models.statistical.{attribute}", None)
-    with pytest.raises(DataValidationError, match=r"pip install -e '\.\[models\]'"):
+    # MissingOptionalDependencyError is the canonical missing-extra error
+    # (the data layer raises the same type); the serving API maps it to
+    # HTTP 503 with the extra to install (ADR 0002).
+    with pytest.raises(MissingOptionalDependencyError, match=r"pip install -e '\.\[models\]'"):
         factory()  # type: ignore[operator]
 
 

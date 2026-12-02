@@ -39,20 +39,15 @@ import numpy as np
 import pandas as pd
 
 from forecastforge.config._optional import optional_import
-from forecastforge.core.errors import DataValidationError
+from forecastforge.core.errors import DataValidationError, MissingOptionalDependencyError
 from forecastforge.data import SyntheticConfig, SyntheticSource
 from forecastforge.evaluation.backtest import BacktestConfig, BacktestResult, WalkForwardBacktester
 from forecastforge.evaluation.metrics import mae
 from forecastforge.features.builtins import CalendarFeatures, Returns, RollingStat
 from forecastforge.features.frame import FeatureSet
 from forecastforge.features.pipeline import FeaturePipeline
-from forecastforge.models import Drift, Forecaster, MovingAverage, Naive, SeasonalNaive
-from forecastforge.models.gbm import LightGBMForecaster, lightgbm_available
-from forecastforge.models.statistical import (
-    ARIMAForecaster,
-    ETSForecaster,
-    statsmodels_available,
-)
+from forecastforge.models import Forecaster
+from forecastforge.models.registry import model_catalog
 from forecastforge.schemas.time_series import TimeSeries
 
 __all__ = [
@@ -211,18 +206,24 @@ def _models_for(*, horizon: int, season: int) -> dict[str, Forecaster]:
     Split out of :func:`build_models` so the real-market benchmark can run the
     exact same model set without constructing a synthetic-shaped config. The
     two benchmarks must not drift apart: any model added here runs in both.
+
+    Construction goes through the shared model catalog
+    (:func:`forecastforge.models.registry.model_catalog`) so the serving API
+    and the monitoring jobs build models exactly the way the benchmarks do
+    (ADR 0002 and ADR 0003). An optional model whose extra is not installed
+    raises on construction and is skipped here, matching the availability
+    checks this function used to make directly.
     """
-    models: dict[str, Forecaster] = {
-        "naive": Naive(horizon=horizon),
-        "seasonal_naive": SeasonalNaive(season=season, horizon=horizon),
-        "moving_average": MovingAverage(window=20, horizon=horizon),
-        "drift": Drift(window=20, horizon=horizon),
-    }
-    if statsmodels_available():
-        models["ets"] = ETSForecaster(horizon=horizon)
-        models["arima"] = ARIMAForecaster(order=(1, 1, 0), horizon=horizon)
-    if lightgbm_available():
-        models["lightgbm"] = LightGBMForecaster(horizon=horizon)
+    models: dict[str, Forecaster] = {}
+    for name, spec in model_catalog().items():
+        params = dict(spec.default_params)
+        if name == "seasonal_naive":
+            params["season"] = season
+        params["horizon"] = horizon
+        try:
+            models[name] = spec.build(**params)
+        except MissingOptionalDependencyError:
+            continue
     return models
 
 
