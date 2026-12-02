@@ -18,6 +18,12 @@ environment instead of depending on a warm CI dependency cache.
   layer importing matplotlib, matplotlib importing pyparsing) can only
   surface in an environment that has all of them, which is exactly the
   state a contributor following the bootstrap ends up in.
+- A self-hosted coverage badge. The 3.12 quality leg already fails the build
+  under the 85% `fail_under` gate; its coverage XML is now converted into a
+  shields.io endpoint JSON and committed under `badges/` by a small workflow
+  that runs after CI succeeds on main — no third-party coverage service and
+  no repository secret involved, and the commit is skipped whenever the
+  rounded percentage has not changed.
 
 ### Fixed
 

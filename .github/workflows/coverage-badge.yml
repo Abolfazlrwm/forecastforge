@@ -1,0 +1,92 @@
+name: Coverage badge
+
+# Publish the coverage badge without a third-party coverage service. The CI
+# quality job uploads the 3.12 coverage XML as an artifact; after CI succeeds
+# on main, this workflow reads that artifact, converts the line rate into a
+# shields.io endpoint JSON, and commits it under badges/ on the default
+# branch. The README renders it with img.shields.io/endpoint, so the badge
+# always reflects exactly what CI measured.
+#
+# Two guards keep this workflow from looping on itself: the badge commit is
+# skipped when the percentage did not change, and the commit message carries
+# [skip ci] so that push does not re-trigger CI (a workflow_run can only fire
+# after CI actually runs).
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-badge
+  cancel-in-progress: true
+
+jobs:
+  badge:
+    name: Update the coverage badge
+    # Only act on successful CI runs that came from main: a pull request or a
+    # develop run must never overwrite the badge on the default branch.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout the default branch
+        uses: actions/checkout@v7
+
+      - name: Download the coverage artifact from the triggering CI run
+        uses: actions/download-artifact@v7
+        with:
+          name: coverage-xml-3.12
+          path: coverage-artifact
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute the badge JSON from the coverage line rate
+        run: |
+          mkdir -p badges
+          python - <<'PY'
+          import json
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          root = ET.parse(Path("coverage-artifact") / "coverage.xml").getroot()
+          pct = round(float(root.attrib["line-rate"]) * 100)
+          color = (
+              "brightgreen" if pct >= 95
+              else "green" if pct >= 90
+              else "yellowgreen" if pct >= 85
+              else "orange"
+          )
+          badge = {
+              "schemaVersion": 1,
+              "label": "coverage",
+              "message": f"{pct}%",
+              "color": color,
+          }
+          Path("badges/coverage.json").write_text(
+              json.dumps(badge), encoding="utf-8"
+          )
+          print("badge:", json.dumps(badge))
+          PY
+
+      - name: Commit the badge only when it changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add badges/coverage.json
+          if git diff --cached --quiet -- badges/coverage.json; then
+            echo "coverage unchanged; badge not re-committed"
+          else
+            git commit -m "ci: update the coverage badge [skip ci]"
+            git push
+          fi
