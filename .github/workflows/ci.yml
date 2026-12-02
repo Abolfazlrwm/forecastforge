@@ -150,6 +150,33 @@ jobs:
         # runner shows up in the log rather than passing quietly.
         run: pytest -q --no-cov -rs
 
+  # The pip-based jobs above resolve dependencies at install time from a warm
+  # runner cache, so a resolution that breaks on a brand-new machine can stay
+  # invisible until a contributor hits it — exactly how three fresh-environment
+  # breakages (pyparsing >= 3.3 via matplotlib, ruff 0.17 rule churn, numpy
+  # stub strictness) once landed on main. This leg installs the committed
+  # uv.lock in a pristine environment and runs the whole suite. `--locked`
+  # fails when the lockfile is out of date with pyproject.toml, so dependency
+  # changes must be re-locked deliberately (`make lock`) instead of drifting
+  # in unnoticed.
+  locked-fresh-env:
+    name: Locked fresh environment (uv)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10
+
+      - name: Sync the locked environment (dev, models, viz)
+        run: uv sync --locked --extra dev --extra models --extra viz
+
+      - name: Run the full suite in the locked environment
+        run: uv run --no-sync pytest -q --no-cov -rs
+
   # The benchmark is a reporting target, not a test gate, so a broken import or
   # a bad default would otherwise slip through until someone ran it by hand.
   # This job runs it in fast mode (one seed, short series, no figure) on every

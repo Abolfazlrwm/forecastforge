@@ -24,6 +24,14 @@ environment instead of depending on a warm CI dependency cache.
   that runs after CI succeeds on main — no third-party coverage service and
   no repository secret involved, and the commit is skipped whenever the
   rounded percentage has not changed.
+- A committed `uv.lock` and a "Locked fresh environment" CI leg:
+  `uv sync --locked --extra dev --extra models --extra viz` installs one
+  known-good resolution into a pristine environment and runs the whole test
+  suite, and `uv lock --check` fails the leg when the lockfile is out of date
+  with pyproject.toml. `make lock` and `make lock-check` wrap the same
+  commands locally. This closes the detection gap behind three past
+  fresh-environment breakages that stayed invisible until a clean-room
+  install.
 
 ### Fixed
 
