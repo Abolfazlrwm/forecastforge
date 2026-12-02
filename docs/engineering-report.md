@@ -1,6 +1,6 @@
 # ForecastForge engineering report
 
-**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `4873cc6`, release `0.5.1` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
+**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `edc1292`, release `0.6.0` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
 
 This report is the closing deliverable of a phased engineering pass over the
 repository. Every number below was verified against the live repository, its
@@ -35,7 +35,7 @@ non-functional:
 - A deterministic synthetic data engine, a leakage-safe feature pipeline,
   seven forecasting models (four offline baselines, ETS, ARIMA, LightGBM),
   and a walk-forward backtester with an explicit gap control.
-- Strict typing end to end: `mypy --strict` over 44 source files, honest
+- Strict typing end to end: `mypy --strict` over 45 source files, honest
   annotations (`ModuleType`, `lightgbm.Booster`, `NDArray[np.float64]`).
 
 ### Command-line interface
@@ -50,9 +50,10 @@ continue the input series' own cadence or the command refuses the file.
 
 - MkDocs Material site with a strict build (broken links fail CI): landing
   page, architecture, data pipeline, feature engineering, model comparison,
-  benchmark results, CLI guide, development guide, publishing guide, two
-  planned-phase stubs, one accepted ADR, and a nine-page API reference
-  generated with mkdocstrings — 21 pages total.
+  the synthetic benchmark report, the real-market benchmark report, CLI
+  guide, development guide, publishing guide, two planned-phase stubs, one
+  accepted ADR, and a ten-page API reference generated with mkdocstrings —
+  24 pages total.
 - The README carries twelve badges, including the live PyPI version, the
   supported Python versions, CodeQL status, and a self-hosted coverage
   badge. A brand mark fronts the README header and the site header.
@@ -81,6 +82,19 @@ path nothing beats the naive forecast, and the docs say exactly that. A
 fast mode runs as a CI gate (`make benchmark-fast`) so the reporting tool
 cannot regress silently.
 
+`forecastforge.evaluation.market_benchmark` closes the gap a generator
+cannot: the same models, fold layout, and feature pipeline run over real
+daily closes fetched through the optional Yahoo Finance connector. Because
+a market series is a vendor record rather than a seed, every report pins
+its data — window, row count, fetch date, and a SHA-256 of the exact frame
+the scores were computed on — so a revision of adjusted history is
+detectable instead of silent. The model set is built by the same function
+in both benchmarks, and a test requires the two to score the same series
+identically to the last bit, so the reports cannot drift apart. The
+committed run covers SPY, QQQ, and GLD (2,996 daily closes each,
+2015-01-02 through 2026-12-01); the honest result carries over from the
+synthetic paths — no model beats the naive forecast on any of the three.
+
 ### Release engineering
 
 The chain is fully automatic and verified end to end: a `v*` tag builds the
@@ -99,7 +113,7 @@ the full compute path inside the container on every push.
 
 ### Quality assurance
 
-- 473 tests, 4,845 test LOC against 5,888 source LOC, run on Python 3.12
+- 497 tests, 5,208 test LOC against 6,542 source LOC, run on Python 3.12
   and 3.13.
 - A **full suite with all extras** job installs `.[dev,models,viz]` and runs
   the entire suite, so import-time interactions between heavyweight
@@ -110,7 +124,7 @@ the full compute path inside the container on every push.
   validated on every push.
 - Coverage is enforced, not just measured: an 85% `fail_under` gate has
   run since the bootstrap, and the all-extras leg — the only one that
-  measures the whole source tree — now publishes its 99% total as a
+  measures the whole source tree — now publishes its 98% total as a
   self-hosted badge.
 - The benchmark smoke, wheel-import check, Docker smoke, CodeQL, and
   pip-audit gates bring the push-time check count to fourteen.
@@ -125,24 +139,25 @@ the full compute path inside the container on every push.
 | `v0.4.0` | `forecast` subcommand, `make demo`, real Docker image, security scanning, PyPI publishing chain |
 | `v0.5.0` | `compare` subcommand, model ranking, per-step error reports, PyPI install documentation |
 | `v0.5.1` | fresh-environment hardening: locked CI leg, self-hosted coverage badge, project logo |
+| `v0.6.0` | the real-market benchmark: SPY, QQQ, and GLD daily closes through the Yahoo connector, with data provenance digests |
 
-`0.5.1` is live on PyPI; its wheel and sdist SHA-256 digests
-(`18d47ec8…`, `cae8547f…`) are byte-identical to the `SHA256SUMS`
+`0.6.0` is live on PyPI; its wheel and sdist SHA-256 digests
+(`02626448…`, `3cb6d647…`) are byte-identical to the `SHA256SUMS`
 attached to the GitHub Release. The chain has now carried `v0.4.0`,
-`v0.5.0`, and `v0.5.1` without manual intervention.
+`v0.5.0`, `v0.5.1`, and `v0.6.0` without manual intervention.
 
 ## 4. Verification evidence
 
 | Claim | Evidence |
 | --- | --- |
-| CI green | 14 checks on `4873cc6`: quality ×2, full-suite-with-all-extras ×2, locked fresh environment, benchmark smoke ×2, Docker, CodeQL, pip-audit, coverage badge, Release build+attach, PyPI publish |
-| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.5.1` with wheel and sdist |
-| Checksum integrity | PyPI digests `18d47ec8…` (wheel) and `cae8547f…` (sdist) match the release `SHA256SUMS` exactly |
+| CI green | 16 checks on `edc1292`: quality ×2, full-suite-with-all-extras ×2, locked fresh environment, benchmark smoke ×2, Docker, CodeQL, pip-audit, coverage badge, docs build+deploy, Release build+attach, PyPI publish |
+| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.6.0` with wheel and sdist |
+| Checksum integrity | PyPI digests `02626448…` (wheel) and `3cb6d647…` (sdist) match the release `SHA256SUMS` exactly |
 | Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info` |
-| Full-environment behaviour | the all-extras job runs all 473 tests with statsmodels, lightgbm, and matplotlib installed |
+| Full-environment behaviour | the all-extras job runs all 497 tests with statsmodels, lightgbm, and matplotlib installed |
 | Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green and the site is deployed on every push |
-| Benchmark honesty | the published table reports naive as the tie-winner and explains why |
-| Coverage badge | `badges/coverage.json` on main, generated from the all-extras leg's coverage XML and rendered by shields.io; the 85% gate sits beneath it |
+| Benchmark honesty | both published tables report naive as the tie-winner and explain why; the market report additionally pins its data frames by SHA-256 |
+| Coverage badge | `badges/coverage.json` on main, generated from the all-extras leg's coverage XML and rendered by shields.io at 98%; the 85% gate sits beneath it |
 | Locked resolution | `uv sync --locked` installs the committed `uv.lock` in a pristine environment and the whole suite runs against it on every push |
 
 ## 5. External requirements (owner-side)
@@ -165,12 +180,16 @@ attached to the GitHub Release. The chain has now carried `v0.4.0`,
 - **One documented ignore.** The pytest filter for pyparsing's camelCase
   deprecation is message-scoped and commented for removal once matplotlib
   migrates to snake_case.
-- **Benchmark scope.** Synthetic near-random-walk data only; the report is
-  honest about the outcome, but real-market benchmarks are future work.
+- **Benchmark scope.** Closed in `0.6.0`: the synthetic report covers the
+  deterministic generator and the real-market report covers SPY, QQQ, and
+  GLD daily closes with the data frames pinned by SHA-256. Residual scope:
+  other asset classes and intraday cadences are unmeasured, and the
+  overlapping-folds caveat keeps the real-market verdicts descriptive
+  rather than inferential.
 - **Planned phases not started.** Serving and monitoring pages are stubs by
   design; the library is offline-evaluation scoped.
 - **Coverage breadth.** Coverage is gated at 85% and the badge reports
-  the whole-tree 99% that only the all-extras leg can measure; the
+  the whole-tree 98% that only the all-extras leg can measure; the
   core-only legs skip it so their import-interaction signal stays clean.
 
 ## 7. Repository status grading
@@ -183,5 +202,5 @@ attached to the GitHub Release. The chain has now carried `v0.4.0`,
 | Security | A− | CodeQL, scheduled pip-audit, pinned permissions, unprivileged image |
 | Release engineering | A | tag → GitHub Release → PyPI, OIDC, checksums verified |
 | Deployment | A− | real image, smoke-tested in CI |
-| Quality assurance | A | 473 tests, two interpreters, all-extras and locked legs; coverage gated at 85% and badged at 99% |
+| Quality assurance | A | 497 tests, two interpreters, all-extras and locked legs; coverage gated at 85% and badged at 98% |
 | **Overall** | **A−** | production-ready for its declared offline scope; planned phases documented |
