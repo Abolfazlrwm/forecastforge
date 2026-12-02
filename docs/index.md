@@ -65,6 +65,13 @@ one-row embargo, and the resulting MASE of each baseline. The benchmark run
 behind [model comparison](model-comparison.md) adds the optional statistical
 models and reports its result — including when the result is a tie.
 
+![Mean MASE with the spread across seeds and the per-fold distribution for every model in the synthetic benchmark; the dashed line is naive parity](assets/benchmark_mase.png)
+
+The benchmark figure spans all seven models across five seeded series; the
+[full table](assets/benchmark_results.md) carries the numbers, and the
+[real-market report](assets/market_benchmark_results.md) repeats the
+methodology on SPY, QQQ, and GLD daily closes.
+
 ## What makes it different
 
 - **Leakage safety is tested, not promised.** Every transform, and the
