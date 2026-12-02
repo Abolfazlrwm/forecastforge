@@ -24,6 +24,7 @@ import pytest
 from forecastforge.core.errors import DataValidationError
 from forecastforge.evaluation.backtest import BacktestConfig, WalkForwardBacktester
 from forecastforge.evaluation.benchmark import BenchmarkConfig, build_models
+from forecastforge.models.baselines import Naive
 from forecastforge.monitoring.performance import PerformanceMonitor
 from forecastforge.monitoring.provenance import frame_digest
 
@@ -145,7 +146,6 @@ def test_monitor_rejects_invalid_configuration(reference_series: pd.Series) -> N
 
 def test_monitor_rejects_feature_requiring_models(reference_series: pd.Series) -> None:
     """Feature-requiring models cannot be scored on a univariate history."""
-    from forecastforge.models.baselines import Naive
 
     class _FeatureHungry(Naive):
         """A baseline that declares the exogenous requirement.
