@@ -1,6 +1,6 @@
 # ForecastForge engineering report
 
-**Date:** 2026-12-03 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `cd0a7d1`, release `0.10.0` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
+**Date:** 2026-12-03 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `939d85d`, release `0.11.0` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
 
 This report is the closing deliverable of a phased engineering pass over the
 repository. Every number below was verified against the live repository, its
@@ -141,7 +141,7 @@ these sizes and would page nightly about once a year on unchanged data.
 
 ### Quality assurance
 
-- 605 tests, 6,848 test LOC against 9,239 source LOC, run on Python 3.12
+- 652 tests, 7,514 test LOC against 10,147 source LOC, run on Python 3.12
   and 3.13.
 - A **full suite with all extras** job installs `.[dev,models,viz,serving]` and runs
   the entire suite, so import-time interactions between heavyweight
@@ -176,12 +176,13 @@ these sizes and would page nightly about once a year on unchanged data.
 | `v0.8.0` | the designed phases become code: the stateless HTTP serving API (ADR 0002), the batch drift/degradation monitors with pinned reports and alert thresholds (ADR 0003), the shared model catalog, `/metrics`, and correlation IDs |
 | `v0.9.0` | the designed phases become deployable: the serving API container and compose service with a CI job exercising the real HTTP surface, the nightly monitoring schedule with a calibrated PSI bound, and the landing documentation reconciled with the shipped state |
 | `v0.10.0` | phase 5's first half ships: the digest-pinned experiment-tracking run store with `runs`/`--track` CLI support (ADR 0004), and the served-history monitoring mode over an opt-in request log |
+| `v0.11.0` | phase 5 closes: the model registry ships (ADR 0005) — named models as digest-pinned pointers into the run store, stage promotion, byte-level verification, and JSON round-tripping for the fitted baselines, with a `registry` CLI subcommand |
 
-`0.10.0` is live on PyPI; its wheel and sdist SHA-256 digests
-(`58b34d63…`, `04d10d90…`) are byte-identical to the `SHA256SUMS`
+`0.11.0` is live on PyPI; its wheel and sdist SHA-256 digests
+(`cb02bfbf…`, `8cf6a4d3…`) are byte-identical to the `SHA256SUMS`
 attached to the GitHub Release, and the PyPI page publishes PEP 740
 provenance for both artifacts through Trusted Publisher. The chain has
-now carried `v0.4.0` through `v0.10.0` — nine releases — without
+now carried `v0.4.0` through `v0.11.0` — ten releases — without
 manual intervention.
 
 The `v0.6.1` release demonstrated a gate working as designed: the
@@ -209,9 +210,9 @@ first run.
 | Claim | Evidence |
 | --- | --- |
 | CI green | 17 checks on the release commit `cd0a7d1` — all green on the first run, including the serving-image socket smoke, the locked leg, and the PyPI publish |
-| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.10.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and the simple index carries the 0.10.0 wheel with its PEP 715 metadata through Trusted Publisher |
+| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.11.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and the simple index carries the 0.11.0 wheel with its PEP 740 provenance through Trusted Publisher |
 | Checksum integrity | PyPI digests `58b34d63…` (wheel) and `04d10d90…` (sdist) match the release `SHA256SUMS` exactly — verified on the downloaded assets, not taken from the JSON API alone |
-| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.10.0` wheel was additionally installed from PyPI into two fresh venvs and exercised end to end — the core install passing the backtest, lazy-serving-boundary, performance-monitor, run-store, and CLI `pipeline --track` → `runs list` → `runs show` checks, and the `[serving]` install passing the health, catalog, forecast, 404, 422, and metrics checks through the FastAPI TestClient |
+| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.11.0` wheel was additionally installed from a fresh venv and exercised end to end — the core install passing the backtest, performance-monitor, run-store, and CLI checks, plus the full registry path (save a fitted baseline, pin it in a finished run, register, verify the three pins agree, promote, reload, predict identical values, and `registry list`/`registry verify` exiting 0), and the `[serving]` install passing the health, catalog, forecast, 404, 422, and metrics checks through the FastAPI TestClient |
 | Full-environment behaviour | the all-extras job runs all 586 tests with statsmodels, lightgbm, matplotlib, and fastapi installed |
 | Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green, and the deployed site was fetched after the release to confirm the new tracking page, ADR 0004, and API reference live at their URLs |
 | Benchmark honesty | both published tables report naive as the tie-winner and explain why; the market report additionally pins its data frames by SHA-256 |
@@ -251,8 +252,9 @@ first run.
   `/metrics` endpoint, the image, the compose service, and the CI
   socket smoke all ship. Remaining scope: TLS termination, rate
   limiting, and horizontal-scaling plumbing belong to a real
-  deployment, and registry-shaped serving (fitted artifacts, versioned
-  models) waits for phase 5's model registry.
+  deployment; registry-backed serving — resolving an ADR 0005 pointer,
+  deserializing the pinned artifact, serving it — is an operator's
+  extension the boundary documents rather than hides.
 - **Monitoring boundary.** The batch machinery — PSI drift, degradation
   re-scoring, pinned reports, alert thresholds — ships in `0.8.0`,
   `0.9.0` wired the schedule on this deployment's side, and `0.10.0`
@@ -260,10 +262,12 @@ first run.
   actually served, audited against the digest the response pinned.
   Remaining scope: alert routing beyond GitHub's notifications stays
   with the operator.
-- **Tracking boundary.** The run store (ADR 0004) is deliberately not a
-  service: single-process usage is the supported surface, and the
-  model registry — phase 5's second half, a registered model as a
-  pointer to the run that produced it — remains open.
+- **Tracking boundary.** The run store (ADR 0004) and the model
+  registry (ADR 0005) are deliberately not services: single-process
+  usage is the supported surface. Phase 5 is closed — a registered
+  model is a versioned pointer to the finished run that produced it
+  and to the artifact that run pinned, verified by re-hashing the
+  pointed-to bytes; nothing is copied and no server is involved.
 - **Coverage breadth.** Coverage is gated at 85% and the badge reports
   the whole-tree 98% that only the all-extras leg can measure; the
   core-only legs skip it so their import-interaction signal stays clean.
@@ -273,11 +277,11 @@ first run.
 | Area | Grade | Basis |
 | --- | --- | --- |
 | Engineering & packaging | A− | src layout honoured by the wheel, strict typing, honest annotations |
-| Command-line interface | A− | eight deterministic subcommands on a shared option set |
+| Command-line interface | A− | ten deterministic subcommands on a shared option set |
 | Documentation | A | 28 strict-built pages, live site, twelve-badge README, brand mark, shipped-surface serving and monitoring docs |
 | Security | A− | CodeQL, scheduled pip-audit, pinned permissions, unprivileged image |
 | Release engineering | A | tag → GitHub Release → PyPI, OIDC, checksums verified |
 | Deployment | A | two real images (CLI and serving API) smoke-tested in CI — the latter over real HTTP — plus the scheduled monitoring job |
-| Tracking | A− | digest-pinned run store (ADR 0004), frozen records, `runs`/`--track` CLI; the registry remains open |
-| Quality assurance | A | 605 tests, two interpreters, all-extras and locked legs; coverage gated at 85% and badged at 98% |
-| **Overall** | **A−** | production-ready for its declared scope — offline evaluation, stateless serving with its deployment path, scheduled batch monitoring over synthetic and served data, and digest-pinned experiment tracking; the model registry remains open |
+| Tracking | A | digest-pinned run store (ADR 0004) and model registry (ADR 0005): frozen records, stage pointers, byte-level verification, `runs`/`registry`/`--track` CLI |
+| Quality assurance | A | 652 tests, two interpreters, all-extras and locked legs; coverage gated at 85% and badged at 98% |
+| **Overall** | **A** | production-ready for its declared scope — offline evaluation, stateless serving with its deployment path, scheduled batch monitoring over synthetic and served data, and digest-pinned experiment tracking with a model registry: phase 5 closed |
