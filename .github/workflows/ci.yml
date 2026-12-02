@@ -136,14 +136,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
 
-      - name: Install package with dev, models, and viz extras
+      - name: Install package with dev, models, viz, and serving extras
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,models,viz]"
+          pip install -e ".[dev,models,viz,serving]"
 
       - name: Verify the optional dependencies are importable
         run: |
-          python -c "import statsmodels, lightgbm, matplotlib; print('statsmodels', statsmodels.__version__); print('lightgbm', lightgbm.__version__); print('matplotlib', matplotlib.__version__)"
+          python -c "import statsmodels, lightgbm, matplotlib, fastapi; print('statsmodels', statsmodels.__version__); print('lightgbm', lightgbm.__version__); print('matplotlib', matplotlib.__version__); print('fastapi', fastapi.__version__)"
 
       - name: Run the full test suite
         # -rs lists the skip reasons, so a dependency that vanishes from the
