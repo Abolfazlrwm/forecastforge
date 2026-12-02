@@ -291,9 +291,16 @@ jobs:
               )
               try:
                   with urllib.request.urlopen(request, timeout=10) as response:
-                      return response.status, json.loads(response.read())
+                      raw = response.read()
+                      if response.headers.get_content_type() == "application/json":
+                          return response.status, json.loads(raw)
+                      return response.status, raw.decode()
               except urllib.error.HTTPError as error:
-                  return error.code, error.read().decode()
+                  raw = error.read().decode()
+                  try:
+                      return error.code, json.loads(raw)
+                  except json.JSONDecodeError:
+                      return error.code, raw
 
 
           # Wait for uvicorn to accept connections (start-period headroom).
@@ -339,8 +346,8 @@ jobs:
           assert status == 404, (status, error)
           print("404 mapping ok")
 
-          status, _ = call("GET", "/metrics")
-          assert status == 200
+          status, metrics_text = call("GET", "/metrics")
+          assert status == 200 and "ff_build_info" in metrics_text, (status, metrics_text[:80])
           print("metrics ok")
           EOF
 
