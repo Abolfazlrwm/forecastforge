@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted (design for roadmap phase 6; not yet implemented)
+Accepted (roadmap phase 6; implemented in v0.8.0 — see
+`src/forecastforge/serving/` and [docs/serving.md](../serving.md))
 
 ## Context
 
@@ -99,6 +100,11 @@ runs unprivileged in the existing container pattern.
   is deferred, not abandoned; it returns as a second route once
   phase 5 exists.
 
-No serving code exists yet; `src/forecastforge/serving/` and the
-`docker/app/` context remain reserved for this design, and
-`docs/serving.md` tracks the implementation plan against it.
+**Implemented (v0.8.0).** `src/forecastforge/serving/` carries the API —
+`app.py` (routes, middleware, error handlers), `schemas.py` (the pydantic
+request/response contracts), model resolution through the shared model
+catalog (`forecastforge.models.registry`), `metrics.py` (the Prometheus
+text-format registry), `correlation.py` (request-scoped IDs), and
+`settings.py` (the documented request limits). The `docker/app/` context
+remains reserved for phase 7; `docs/serving.md` documents the shipped
+surface against this decision.

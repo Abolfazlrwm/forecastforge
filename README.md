@@ -22,10 +22,10 @@
 > source, file loaders, and an optional Yahoo Finance connector), a
 > leakage-safe feature engineering framework, a forecaster interface with
 > four baselines and three optional models, a walk-forward backtester, the
-> reproducible synthetic and real-market benchmarks, and an eight-command
-> CLI — is feature-complete and heavily tested. Experiment tracking, serving
-> and monitoring are not implemented yet, and the API may still change
-> before 1.0.
+> reproducible synthetic and real-market benchmarks, a stateless HTTP
+> serving API, batch drift/performance monitoring, and an eight-command
+> CLI — is feature-complete and heavily tested. Experiment tracking is
+> not implemented yet, and the API may still change before 1.0.
 
 ## Install
 
@@ -37,7 +37,8 @@ pip install forecastforge
 
 Optional extras: `"forecastforge[data]"` adds the Yahoo Finance connector and
 the Parquet engine, `"forecastforge[models]"` adds the ETS/ARIMA/LightGBM
-forecasters, and `"forecastforge[viz]"` adds matplotlib for the demo figures.
+forecasters, `"forecastforge[viz]"` adds matplotlib for the demo figures, and
+`"forecastforge[serving]"` adds FastAPI/uvicorn for the HTTP serving API.
 To work on the code itself, clone the repository and install editable:
 
 ```bash
@@ -93,9 +94,9 @@ scale. Concretely, the project is working toward:
 ## Architecture Overview
 
 The diagram below shows the **target architecture** and marks which stages
-exist today. Ingestion, feature engineering, and model training/evaluation are
-implemented and tested; experiment tracking, serving, and monitoring are still
-planned.
+exist today. Ingestion, feature engineering, model training/evaluation,
+serving, and monitoring are implemented and tested; experiment tracking is
+still planned.
 
 ```mermaid
 flowchart TD
@@ -122,8 +123,8 @@ flowchart TD
 
     classDef implemented fill:#e6f2e6,stroke:#2e7d32,stroke-width:2px,color:#1b5e20;
     classDef planned fill:#f5f5f5,stroke:#999,stroke-dasharray: 4 3,color:#555;
-    class B,C,D implemented;
-    class E,F,G planned;
+    class B,C,D,F,G implemented;
+    class E planned;
 ```
 
 Design principles guiding future implementation phases:
@@ -174,8 +175,8 @@ forecastforge/
 │       ├── models/            # Forecaster interface, baselines, optional models
 │       ├── evaluation/        # Metrics, walk-forward backtester, benchmark
 │       ├── tracking/          # Experiment tracking integration (planned)
-│       ├── serving/           # Inference API layer (planned)
-│       ├── monitoring/        # Runtime & model monitoring (planned)
+│       ├── serving/           # Stateless HTTP serving API (FastAPI)
+│       ├── monitoring/        # Drift & performance batch monitoring
 │       ├── pipelines/         # Seed-to-backtest orchestration
 │       ├── cli/               # Console-script entry point
 │       └── schemas/           # Shared data/config schemas
@@ -231,9 +232,8 @@ today:
 
 - A `src`-layout Python package (`forecastforge`) with its full planned
   subpackage structure. The `core`, `schemas`, `data`, `features`, `models`,
-  `evaluation`, `pipelines`, and `cli` subpackages are implemented;
-  `serving`, `monitoring`, and `tracking` are stubbed and await future
-  phases.
+  `evaluation`, `serving`, `monitoring`, `pipelines`, and `cli` subpackages
+  are implemented; `tracking` is a stub awaiting its phase.
 - **Core exception hierarchy** (`forecastforge.core.errors`) and a
   **validated ``TimeSeries`` container** (`forecastforge.schemas`) with
   strict structural validation (sorted ``DatetimeIndex``, numeric/finite
@@ -317,8 +317,6 @@ today:
 
 What does **not** exist yet (by design):
 
-- A serving/API layer.
-- Monitoring or alerting logic.
 - Experiment tracking and a model registry.
 - Serving, tracking, or monitoring containers (the Docker image stops at
   the CLI; the platform stack is a future phase).
@@ -490,6 +488,42 @@ The full option reference lives in [docs/cli.md](docs/cli.md) and on the
 Experiment tracking, a serving layer, containers, and monitoring (phases
 5–9) are planned and not yet implemented.
 
+## Serving forecasts over HTTP
+
+The pipeline above is also available as a **stateless HTTP API** (ADR 0002).
+Every forecast request carries the history it should be computed from; the
+server validates it with the same `TimeSeries` contract the CLI enforces,
+fits the requested model per request, and returns the forecast. No fitted
+state is ever stored, so a response is always reproducible from the payload
+that produced it:
+
+```bash
+pip install "forecastforge[serving]"
+uvicorn forecastforge.serving.app:app
+```
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/forecast -H 'Content-Type: application/json' -d '{
+  "series": [
+    {"timestamp": "2025-11-24T00:00:00Z", "close": 452.1},
+    {"timestamp": "2025-11-25T00:00:00Z", "close": 453.7},
+    {"timestamp": "2025-11-26T00:00:00Z", "close": 451.2}
+  ],
+  "column": "close",
+  "model": "seasonal_naive",
+  "model_params": {"season": 5},
+  "horizon": 5
+}'
+```
+
+The API self-documents at `/docs` (OpenAPI), exposes Prometheus-format
+metrics at `/metrics` (scraped by the batch monitoring design in
+[ADR 0003](docs/adr/0003-monitor-via-batch-evaluation.md)), and maps the
+library's own error hierarchy onto HTTP statuses — malformed history is 422,
+an unknown model is 404, a model whose extra is not installed is 503. The
+[monitoring docs](docs/monitoring.md) show the scheduled drift and
+degradation jobs that sit on top.
+
 ## Citing ForecastForge
 
 If ForecastForge contributes to work you publish, please cite it. The
@@ -559,14 +593,15 @@ for the extended development guide.
 | 3 | Models + evaluation framework: `Forecaster` interface, baselines, optional ETS/ARIMA/LightGBM, metrics, walk-forward backtester, benchmark | ✅ Completed |
 | 4 | CLI / pipeline orchestration: `forecastforge` console script, seed-to-backtest `pipelines` module | ✅ Completed |
 | 5 | Experiment tracking & model registry integration | ⏳ Planned |
-| 6 | Serving layer / inference API | ⏳ Planned |
+| 6 | Serving layer / inference API (stateless HTTP, per ADR 0002) | ✅ Completed |
 | 7 | Containerized deployment & orchestration | ⏳ Planned |
-| 8 | Observability, alerting, and SLOs | ⏳ Planned |
+| 8 | Observability: batch drift/performance monitoring with pinned reports (per ADR 0003); alerting thresholds shipped | ✅ Completed |
 | 9 | Showcase, documentation, and community onboarding | ⏳ Planned |
 
 This roadmap will evolve; significant architectural choices will be
 captured as ADRs under [`docs/adr/`](docs/adr/) as they are made.
-**Phases 0–4 are completed. Phases 5–9 are planned.**
+**Phases 0–4, 6, and the monitoring machinery of phase 8 are completed.
+Phases 5, 7, and the remaining platform work are planned.**
 
 ## Contributing
 

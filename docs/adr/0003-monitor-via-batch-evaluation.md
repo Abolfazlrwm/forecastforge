@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted (design for roadmap phase 8; not yet implemented)
+Accepted (roadmap phase 8; the batch machinery is implemented in v0.8.0 —
+see `src/forecastforge/monitoring/` and [docs/monitoring.md](../monitoring.md);
+scheduling and alert delivery remain the deployment's side of the boundary)
 
 ## Context
 
@@ -97,6 +99,12 @@ system metrics from the serving process**:
   data-quality failures; the `TimeSeries` validation contract remains
   the first line of defense for structural issues.
 
-No monitoring code exists yet; `src/forecastforge/monitoring/`
-remains reserved for this design, and `docs/monitoring.md` tracks the
-implementation plan against it.
+**Implemented (v0.8.0).** `src/forecastforge/monitoring/` carries the batch
+machinery: `psi.py` (the population stability index in plain NumPy),
+`provenance.py` (the digest discipline shared with the benchmarks),
+`drift.py` (the drift monitor and its pinned report), `performance.py`
+(degradation scoring through the audited backtester), and `alerts.py`
+(the threshold configuration and rules). The `/metrics` endpoint ships
+with the serving app (ADR 0002); scheduling and alert delivery remain the
+deployment's side of the boundary, and `docs/monitoring.md` documents the
+shipped surface against this decision.

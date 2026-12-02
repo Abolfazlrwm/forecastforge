@@ -95,9 +95,8 @@ nav:
   - Development: development.md
   - Publishing to PyPI: publishing.md
   - Engineering report: engineering-report.md
-  - Planned phases:
-      - Serving: serving.md
-      - Monitoring: monitoring.md
+  - Serving: serving.md
+  - Monitoring: monitoring.md
   - Decisions:
       - ADR 0001, src layout: adr/0001-use-src-layout.md
       - ADR 0002, stateless HTTP serving: adr/0002-serve-through-stateless-http.md
@@ -112,6 +111,8 @@ nav:
       - Models: api/models.md
       - Evaluation: api/evaluation.md
       - Pipelines: api/pipelines.md
+      - Serving: api/serving.md
+      - Monitoring: api/monitoring.md
       - CLI: api/cli.md
 
 copyright: Copyright &copy; 2026 ForecastForge contributors. MIT licensed.
