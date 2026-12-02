@@ -5,6 +5,65 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-03
+
+The designed phases become deployable: the serving API gets its own
+container, compose service, and a CI job that exercises the real HTTP
+surface; the monitoring machinery gets the deployment-side schedule the
+ADR assigned to the deployment, with a calibrated alert threshold; and
+the landing documentation stops describing phases 6 and 8 as future
+work.
+
+### Added
+
+- Serving container (`docker/app/Dockerfile`): the stateless API image
+  on the CLI image's pattern — unprivileged `forge` user, the `serving`
+  extra, uvicorn bound to :8000 with one worker, and a `HEALTHCHECK`
+  against `/v1/health`. No volumes and no stored state, matching the
+  fit-per-request contract.
+- A `serving` compose service (`docker-compose.yml`) exposing the API on
+  `localhost:8000` with the documented environment overrides in comments.
+- A CI `serving-image` job that builds the image, boots it, and
+  smoke-tests the real socket: waits for `/v1/health`, lists the
+  catalog, posts a seasonal-naive forecast and asserts the response
+  shape and history digest, and checks the unknown-model 404 mapping.
+- The monitoring schedule (ADR 0003's deployment half):
+  `.github/workflows/monitoring.yml` runs nightly, executing
+  `pipelines/monitoring_report.py` — a deterministic, offline batch job
+  that scores the synthetic demo series with the drift monitor (PSI over
+  stationary features: log-return and log-volume) and the performance
+  monitor (the audited walk-forward folds), pins both windows by
+  SHA-256, writes markdown reports plus a `summary.json`, and fails the
+  run — the alert delivery channel — when any threshold is breached.
+- The job's PSI bound is calibrated against the empirical null of its
+  window sizes: 3,000 same-window permutations put the null median at
+  0.071 (the docs' floor formula gives 0.073), p99.9 at 0.25, and the
+  maximum at 0.265, so the job runs with `psi_max = 0.30`. The
+  conventional 0.25 line is a ~1% false-positive rule at these sizes and
+  would page nightly about once a year on unchanged data.
+- `make monitoring-report` and `make serve` targets.
+- `examples/04_serving_api.py`: both ADRs on one dataset — a POSTed
+  forecast whose replay returns the byte-identical response (the
+  stateless contract, checked), then the drift and degradation reports
+  for the same history.
+- `examples/05_serving_latency.py`: a latency benchmark over the real
+  request path (parsing, validation, fit, predict, serialization) per
+  model and history size, with the measured table published in the
+  serving docs.
+- Serving docs gained an "Observed latency" section: near-linear scaling
+  in history length (~10 ms p50 at 500 rows, ~21 ms at 2,000, ~81 ms at
+  10,000), baselines indistinguishable because the request path dominates
+  at small sizes, measured on a named reference machine.
+
+### Changed
+
+- The landing page, README, and Dockerfile comments no longer claim
+  serving, monitoring, or containers are future work; the FAQ counts the
+  real test suite (586 tests).
+- The monitoring docs gained a calibration section: the PSI bound must
+  come from the noise floor of the deployment's own window sizes, and
+  the null's heavy tail (not just the floor formula) decides the value.
+
 ## [0.8.0] - 2026-12-02
 
 The designed phases become real code: the stateless HTTP serving API and
