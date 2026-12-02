@@ -213,6 +213,46 @@ That is the expected answer for a random walk, and it is the honest one. A
 forecasting library that reported otherwise on synthetic data would be
 reporting a bug.
 
+## The real-market benchmark
+
+Synthetic data proves the harness is honest; it cannot prove what happens on
+real prices. [`forecastforge.evaluation.market_benchmark`](api/evaluation.md)
+answers that: the same models, the same walk-forward layout, and the same
+feature pipeline, run over real daily closes fetched through the optional
+Yahoo Finance connector (`pip install 'forecastforge[data]'`).
+
+```bash
+make market-benchmark
+# or
+python -m forecastforge.evaluation.market_benchmark --symbols SPY QQQ GLD
+```
+
+A market series is a vendor record, not a seed, so the report pins what it
+measured — the window, the row count, and a SHA-256 of the exact frame — and
+states its fetch date. Adjusted closes get revised when new dividends enter
+the record; the digest makes any such revision detectable instead of silent.
+
+### Measured result on real prices
+
+The committed run covers SPY, QQQ, and GLD — an index fund, a tech fund, and
+gold — 2,996 daily closes each, from 2015-01-02 to 2026-12-01:
+[`assets/market_benchmark_results.md`](assets/market_benchmark_results.md).
+
+![Mean and per-fold MASE for each model on SPY daily closes](assets/market_benchmark_mase_SPY.png)
+
+**No model beats the naive forecast on any of the three.** On SPY the naive
+MASE is 1.691 and the closest challenger (ETS) lands at 1.685 — inside the
+1.699 fold spread, a tie. QQQ and GLD tell the same story. The verdicts
+carry an explicit caveat the synthetic report does not need: the walk-forward
+folds overlap, so the fold spread describes where the errors landed rather
+than providing an independent error bar, and the verdict is descriptive of
+the measured window, not inferential about the next one.
+
+This is the same answer the synthetic paths gave, now confirmed off the
+generator: daily equity and gold closes are near-random-walks, the shipped
+baselines sit at parity with naive, and a benchmark that claimed an edge
+would owe an explanation of where it came from.
+
 Two observations worth carrying forward:
 
 - **Directional accuracy is 0% for naive, by definition.** A naive forecast

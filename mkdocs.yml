@@ -90,6 +90,7 @@ nav:
   - Feature engineering: feature-engineering.md
   - Model comparison: model-comparison.md
   - Benchmark results: assets/benchmark_results.md
+  - Real-market benchmark: assets/market_benchmark_results.md
   - Command-line interface: cli.md
   - Development: development.md
   - Publishing to PyPI: publishing.md
