@@ -5,6 +5,54 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-02
+
+The designed phases become real code: the stateless HTTP serving API and
+the batch monitoring machinery ship behind the documented ADR contracts,
+so the roadmap's phases 6 and 8 close with the same audited discipline
+the offline evaluation stack was built on.
+
+### Added
+
+- Serving (ADR 0002): a stateless HTTP API behind the new `serving`
+  extra — `POST /v1/forecast` validates the carried history with the
+  same `TimeSeries` contract the CLI enforces, constructs the requested
+  model from the shared catalog, fits per request, and returns the
+  forecast pinned by a history SHA-256. `GET /v1/models` lists the
+  catalog with each model's extra requirement, `GET /v1/health` reports
+  liveness, and the OpenAPI schema is generated from the pydantic
+  contracts. The error mapping is mechanical: malformed history 422,
+  unknown model 404, a model whose extra is not installed 503, and an
+  oversize history 413 before any fit runs.
+- Monitoring (ADR 0003): batch evaluation machinery in
+  `forecastforge.monitoring` — the population stability index in plain
+  NumPy (`psi`), a drift monitor whose reference window is pinned at
+  construction (`drift`), degradation re-scoring through the audited
+  walk-forward backtester (`performance`), reports that pin their inputs
+  by the same SHA-256 formula the market benchmark uses (`provenance`),
+  and threshold-based alert rules (`alerts`: PSI 0.25, MASE 1.5x,
+  coverage 80%).
+- A shared model catalog (`forecastforge.models.registry`) that maps
+  every model identifier to its factory, defaults, and extra; the
+  benchmark, the serving API, and the monitoring jobs all construct
+  models from it, so the model set cannot silently diverge between
+  evaluation and the phases built on it.
+- Prometheus-format `/metrics` on the serving app — request counters,
+  durations, and per-model forecast counters rendered in the standard
+  exposition format with no monitoring client dependency.
+- Request-scoped correlation IDs: the serving API stamps every request
+  with an `X-Request-ID`, and `configs/logging.yaml` now carries
+  `%(correlation_id)s` on every record.
+
+### Changed
+
+- The optional models raise the canonical
+  `MissingOptionalDependencyError` (the type the data layer already
+  uses) instead of `DataValidationError` when their extra is absent;
+  the message is unchanged, and the serving API maps the error to 503.
+- The benchmark's model set is built from the shared catalog; behavior
+  is unchanged and pinned by tests.
+
 ## [0.7.0] - 2026-12-02
 
 The planned phases get real designs: serving and monitoring are now
