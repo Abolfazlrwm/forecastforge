@@ -22,6 +22,8 @@ exclude_docs: |
 
 theme:
   name: material
+  # The brand mark renders in the site header on every page.
+  logo: assets/logo.svg
   features:
     - content.code.copy
     - navigation.sections

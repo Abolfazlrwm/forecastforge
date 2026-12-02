@@ -5,6 +5,10 @@ description: Leakage-safe time-series forecasting, walk-forward evaluation, and 
 
 # ForecastForge
 
+<p align="center">
+  <img src="assets/logo.svg" alt="ForecastForge logo" width="112">
+</p>
+
 ForecastForge is an open-source Python library for time-series forecasting
 work that has to be trustworthy: features that cannot leak the future, a
 backtester whose fold boundaries are audited, metrics computed against
@@ -118,7 +122,7 @@ features, fit a model, backtest it, forecast ahead, and score it.
 
 **Is it production-ready?**
 No — the pre-alpha warning above is the contract. The implemented stages are
-tested (448 tests, strict typing), but experiment tracking, serving, and
+tested (473 tests, strict typing), but experiment tracking, serving, and
 monitoring are planned phases, and the README's roadmap says so plainly.
 
 **Which models are included?**

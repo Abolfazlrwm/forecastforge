@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="ForecastForge logo" width="112">
+</p>
+
 # ForecastForge
 
 [![PyPI - Version](https://img.shields.io/pypi/v/forecastforge)](https://pypi.org/project/forecastforge/)
