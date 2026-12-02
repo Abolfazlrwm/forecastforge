@@ -147,8 +147,20 @@ jobs:
 
       - name: Run the full test suite
         # -rs lists the skip reasons, so a dependency that vanishes from the
-        # runner shows up in the log rather than passing quietly.
-        run: pytest -q --no-cov -rs
+        # runner shows up in the log rather than passing quietly. Coverage
+        # stays ON here: with the optional model modules importable, this is
+        # the only leg that measures the whole source tree, and the coverage
+        # badge workflow reads its 3.12 artifact.
+        run: pytest -q -rs
+
+      - name: Upload coverage report
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-xml-full-3.12
+          path: coverage.xml
+          if-no-files-found: error
+          retention-days: 7
 
   # The pip-based jobs above resolve dependencies at install time from a warm
   # runner cache, so a resolution that breaks on a brand-new machine can stay
