@@ -440,6 +440,15 @@ this repository says so rather than tuning until the table looks better. The
 full table and the rules behind it are in
 [docs/model-comparison.md](docs/model-comparison.md).
 
+The same methodology runs on real prices:
+`make market-benchmark` fetches daily closes through the optional Yahoo
+Finance connector (`pip install 'forecastforge[data]'`) and benchmarks the
+identical model set on SPY, QQQ, and GLD — 2,996 closes each, pinned by a
+SHA-256 of the exact data in
+[docs/assets/market_benchmark_results.md](docs/assets/market_benchmark_results.md).
+On real prices, too, no model beats the naive forecast, and the report says
+so rather than tuning until it doesn't.
+
 What this demonstrates:
 
 - **A contract that cannot be quietly broken**: validation, the

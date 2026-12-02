@@ -19,3 +19,7 @@ before its cutoff and scores predictions against targets strictly after it.
 ## Benchmark
 
 ::: forecastforge.evaluation.benchmark
+
+## Real-market benchmark
+
+::: forecastforge.evaluation.market_benchmark

@@ -102,7 +102,9 @@ features, fit a model, backtest it, forecast ahead, and score it.
 - **Evaluation** ([`forecastforge.evaluation`](model-comparison.md)): MAE,
   RMSE, sMAPE, MASE, directional accuracy, and interval coverage; a
   walk-forward backtester with expanding and rolling windows, step size, and
-  a gap embargo; and a reproducible benchmark (`make benchmark`).
+  a gap embargo; a reproducible benchmark on synthetic paths
+  (`make benchmark`), and the same methodology on real market closes
+  (`make market-benchmark`).
 - **Command line** ([`forecastforge.cli`](cli.md)): the same stages from a
   terminal — validate files, generate data, engineer features, backtest,
   and forecast the steps ahead, every failure scriptable via exit codes.
@@ -122,15 +124,15 @@ features, fit a model, backtest it, forecast ahead, and score it.
 
 **Is it production-ready?**
 No — the pre-alpha warning above is the contract. The implemented stages are
-tested (473 tests, strict typing), but experiment tracking, serving, and
+tested (497 tests, strict typing), but experiment tracking, serving, and
 monitoring are planned phases, and the README's roadmap says so plainly.
 
 **Which models are included?**
 `Naive`, `SeasonalNaive`, `MovingAverage`, and `Drift` with no optional
 dependencies; `ETSForecaster` and `ARIMAForecaster` (statsmodels) and
 `LightGBMForecaster` behind the `[models]` extra. On the benchmark's
-synthetic price paths none of them beats naive, and the benchmark reports
-that rather than hiding it.
+synthetic price paths — and on real SPY, QQQ, and GLD daily closes — none
+of them beats naive, and both benchmarks report that rather than hiding it.
 
 **Can I forecast my own CSV file?**
 Yes — `forecastforge forecast data.csv --horizon 5 --output forecast.csv`.
