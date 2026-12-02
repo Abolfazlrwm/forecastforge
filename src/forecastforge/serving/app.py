@@ -1,0 +1,439 @@
+"""The stateless HTTP serving API (ADR 0002).
+
+Every ``POST /v1/forecast`` carries the full history it should be
+computed from; the server validates it with the same ``TimeSeries``
+contract the CLI uses, constructs the requested model from the shared
+catalog, fits per request, and returns the forecast. No fitted state is
+ever stored, so a response is always reproducible from the request that
+produced it.
+
+Run it with::
+
+    pip install "forecastforge[serving]"
+    uvicorn forecastforge.serving.app:app
+
+Routes:
+
+* ``POST /v1/forecast`` — fit-per-request forecast.
+* ``GET /v1/models`` — the servable catalog with each model's extra.
+* ``GET /v1/health`` — liveness, package version, model inventory.
+* ``GET /metrics`` — Prometheus-format process and request metrics
+  (consumed by the monitoring design in ADR 0003).
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import PlainTextResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.status import HTTP_413_CONTENT_TOO_LARGE
+from starlette.types import ASGIApp
+
+from forecastforge import __version__
+from forecastforge.core.errors import DataValidationError, MissingOptionalDependencyError
+from forecastforge.models.base import Forecaster
+from forecastforge.models.registry import ModelSpec, model_catalog
+from forecastforge.monitoring.provenance import frame_digest
+from forecastforge.schemas.time_series import TimeSeries, TimeSeriesMetadata
+from forecastforge.serving import correlation
+from forecastforge.serving.errors import HistoryTooLargeError, UnknownModelError
+from forecastforge.serving.metrics import default_registry
+from forecastforge.serving.schemas import (
+    ForecastRequest,
+    ForecastResponse,
+    ForecastRow,
+    IntervalRow,
+    ModelDescriptor,
+)
+from forecastforge.serving.settings import ServingSettings
+
+__all__ = ["app", "create_app"]
+
+logger = logging.getLogger("forecastforge.serving")
+
+_METRIC_HELP = {
+    "ff_http_requests_total": "HTTP requests handled by the serving API.",
+    "ff_http_request_duration_seconds": "Per-request handling duration.",
+    "ff_process_uptime_seconds": "Seconds since the serving process started.",
+    "ff_process_rss_bytes": "Resident memory of the serving process.",
+    "ff_forecasts_total": "Forecasts produced, by model.",
+    "ff_forecast_duration_seconds": "Forecast fit+predict duration, by model.",
+    "ff_build_info": "Package version the server is running.",
+}
+
+_STARTED_AT = time.monotonic()
+_MIN_CADENCE_ROWS = 2
+_SECONDS_PER_DAY = 86_400
+
+#: Route label keys keep the metrics series bounded: the raw path would
+#: create one series per distinct URL as histories differ per request.
+_ROUTE_LABELS = {
+    "/v1/forecast": "forecast",
+    "/v1/models": "models",
+    "/v1/health": "health",
+    "/metrics": "metrics",
+}
+
+
+class _CorrelationMiddleware(BaseHTTPMiddleware):
+    """Stamp a correlation ID on every request and echo it back."""
+
+    def __init__(self, app: ASGIApp, header: str) -> None:
+        super().__init__(app)
+        self._header = header
+
+    async def dispatch(
+        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        incoming = request.headers.get(self._header) or ""
+        correlation_id = (
+            correlation.set_correlation_id(incoming)
+            if incoming
+            else correlation.new_correlation_id()
+        )
+        response = await call_next(request)
+        response.headers[self._header] = correlation_id
+        return response
+
+
+class _MetricsMiddleware(BaseHTTPMiddleware):
+    """Record request count and duration, and log the access line."""
+
+    async def dispatch(
+        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        route = _ROUTE_LABELS.get(request.url.path, "other")
+        started = time.perf_counter()
+        response = await call_next(request)
+        duration = time.perf_counter() - started
+        status = str(response.status_code)
+        default_registry.inc(
+            "ff_http_requests_total",
+            help_text=_METRIC_HELP["ff_http_requests_total"],
+            labels={"route": route, "method": request.method, "status": status},
+        )
+        default_registry.observe(
+            "ff_http_request_duration_seconds",
+            help_text=_METRIC_HELP["ff_http_request_duration_seconds"],
+            labels={"route": route},
+            value=duration,
+        )
+        logger.info(
+            "%s %s -> %s in %.3fs",
+            request.method,
+            request.url.path,
+            response.status_code,
+            duration,
+        )
+        return response
+
+
+def _history_frame(request: ForecastRequest) -> pd.DataFrame:
+    """Build the history frame exactly as the client sent it.
+
+    Raises:
+        DataValidationError: If no usable target column is present, or a
+            row is malformed.
+    """
+    rows: list[dict[str, Any]] = []
+    for row in request.series:
+        try:
+            values = row.numeric_extras()
+        except ValueError as error:
+            raise DataValidationError(str(error)) from error
+        rows.append({"timestamp": row.timestamp, **values})
+    frame = pd.DataFrame(rows)
+    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, errors="raise")
+    frame = frame.set_index("timestamp")
+    if request.column not in frame.columns:
+        raise DataValidationError(
+            f"column '{request.column}' is not in the payload columns: "
+            f"{', '.join(name for name in frame.columns if name != request.column)}"
+        )
+    return frame
+
+
+def _forecast_payload(request: ForecastRequest, settings: ServingSettings) -> TimeSeries:
+    """Validate the request into a :class:`TimeSeries`.
+
+    The structural checks (sorted unique ``DatetimeIndex``, finiteness)
+    run inside :class:`TimeSeries` — the same contract the CLI enforces —
+    so the API boundary produces the same errors the CLI produces.
+    """
+    if len(request.series) > settings.max_history_rows:
+        raise HistoryTooLargeError(
+            f"history carries {len(request.series)} rows; the documented maximum "
+            f"is {settings.max_history_rows}"
+        )
+    if request.horizon > settings.max_horizon:
+        raise DataValidationError(
+            f"horizon {request.horizon} exceeds the documented maximum {settings.max_horizon}"
+        )
+    frame = _history_frame(request)
+    covariates: tuple[str, ...] = ()
+    if request.features is not None:
+        if len(request.features) != len(request.series):
+            raise DataValidationError(
+                f"features carry {len(request.features)} rows for "
+                f"{len(request.series)} history rows; they must align"
+            )
+        feature_names = sorted({name for row in request.features for name in row})
+        if not feature_names:
+            raise DataValidationError("features were sent but carry no columns")
+        feature_frame = pd.DataFrame(request.features, index=frame.index)
+        frame = frame.join(feature_frame)
+        covariates = tuple(feature_names)
+    return TimeSeries(
+        frame=frame,
+        target=request.column,
+        metadata=TimeSeriesMetadata(symbol="http", source="serving-api"),
+        covariates=covariates,
+    )
+
+
+def _build_forecaster(request: ForecastRequest, spec: ModelSpec) -> Forecaster:
+    """Construct the requested model from the shared catalog.
+
+    Unknown identifiers raise :class:`UnknownModelError` (HTTP 404); a
+    model behind an uninstalled extra raises
+    :class:`MissingOptionalDependencyError` (HTTP 503, with the extra to
+    install); invalid ``model_params`` surface as
+    :class:`DataValidationError` (HTTP 422).
+    """
+    if request.model not in model_catalog():
+        raise UnknownModelError(
+            f"unknown model '{request.model}'; the catalog carries "
+            f"{', '.join(sorted(model_catalog()))}"
+        )
+    params = dict(spec.default_params)
+    params.update(request.model_params)
+    params["horizon"] = request.horizon
+    try:
+        return spec.build(**params)
+    except TypeError as error:
+        raise DataValidationError(f"invalid model_params for '{request.model}': {error}") from error
+
+
+def create_app(settings: ServingSettings | None = None) -> FastAPI:
+    """Build the serving application.
+
+    Args:
+        settings: Request limits and identity knobs; ``None`` reads the
+            environment defaults.
+
+    Returns:
+        The FastAPI application. Module-level ``app`` is
+        ``create_app()`` with the environment's settings.
+    """
+    resolved = settings if settings is not None else ServingSettings()
+    application = FastAPI(
+        title="ForecastForge Serving API",
+        description=(
+            "Stateless, fit-per-request forecasts. Every request carries the "
+            "history it should be computed from (ADR 0002); no fitted state "
+            "is ever stored."
+        ),
+        version=__version__,
+    )
+    application.add_middleware(_CorrelationMiddleware, header=resolved.request_id_header)
+    application.add_middleware(_MetricsMiddleware)
+
+    @application.exception_handler(DataValidationError)
+    async def _data_validation_handler(request: Request, exc: DataValidationError) -> Response:
+        return Response(status_code=422, content=str(exc), media_type="text/plain")
+
+    @application.exception_handler(UnknownModelError)
+    async def _unknown_model_handler(request: Request, exc: UnknownModelError) -> Response:
+        return Response(status_code=404, content=str(exc), media_type="text/plain")
+
+    @application.exception_handler(MissingOptionalDependencyError)
+    async def _missing_extra_handler(
+        request: Request, exc: MissingOptionalDependencyError
+    ) -> Response:
+        return Response(status_code=503, content=str(exc), media_type="text/plain")
+
+    @application.exception_handler(HistoryTooLargeError)
+    async def _history_too_large_handler(request: Request, exc: HistoryTooLargeError) -> Response:
+        return Response(
+            status_code=HTTP_413_CONTENT_TOO_LARGE,
+            content=str(exc),
+            media_type="text/plain",
+        )
+
+    @application.post(
+        "/v1/forecast",
+        response_model=ForecastResponse,
+        responses={
+            404: {"description": "Unknown model identifier"},
+            413: {"description": "History exceeds the documented maximum"},
+            422: {"description": "History violates the TimeSeries contract"},
+            503: {"description": "Model's optional extra is not installed"},
+        },
+    )
+    def forecast(request: ForecastRequest) -> ForecastResponse:
+        """Fit the named model on the carried history and return the forecast."""
+        catalog = model_catalog()
+        spec = catalog.get(request.model)
+        if spec is None:
+            raise UnknownModelError(
+                f"unknown model '{request.model}'; the catalog carries {', '.join(sorted(catalog))}"
+            )
+        if spec.requires_features and request.features is None:
+            raise DataValidationError(
+                f"model '{request.model}' requires exogenous features; "
+                "send them in the 'features' field"
+            )
+        time_series = _forecast_payload(request, resolved)
+        forecaster = _build_forecaster(request, spec)
+        history = time_series.target_series
+        started = time.perf_counter()
+        if spec.requires_features:
+            forecaster.fit(history, features=time_series.frame[list(time_series.covariates)])
+        else:
+            forecaster.fit(history)
+        values = forecaster.predict()
+        elapsed = time.perf_counter() - started
+        default_registry.inc(
+            "ff_forecasts_total",
+            help_text=_METRIC_HELP["ff_forecasts_total"],
+            labels={"model": request.model},
+        )
+        default_registry.observe(
+            "ff_forecast_duration_seconds",
+            help_text=_METRIC_HELP["ff_forecast_duration_seconds"],
+            labels={"model": request.model},
+            value=elapsed,
+        )
+        index = time_series.index
+        future_index = pd.date_range(
+            start=index[-1], periods=request.horizon + 1, freq=_cadence(index)
+        )[1:]
+        intervals: list[IntervalRow] | None = None
+        if spec.supports_intervals:
+            lower, upper = forecaster.predict_interval()
+            intervals = [
+                IntervalRow(timestamp=stamp, lower=float(low), upper=float(high))
+                for stamp, low, high in zip(future_index, lower, upper, strict=True)
+            ]
+        return ForecastResponse(
+            model=request.model,
+            horizon=request.horizon,
+            column=request.column,
+            history_rows=len(time_series),
+            history_first=index[0].to_pydatetime(),
+            history_last=index[-1].to_pydatetime(),
+            history_sha256=frame_digest(time_series.frame),
+            forecast=[
+                ForecastRow(timestamp=stamp, value=float(value))
+                for stamp, value in zip(future_index, values, strict=True)
+            ],
+            intervals=intervals,
+            model_params=dict(request.model_params),
+        )
+
+    @application.get("/v1/models", response_model=list[ModelDescriptor])
+    def models() -> list[ModelDescriptor]:
+        """List the models the catalog carries, and what each requires."""
+        return [
+            ModelDescriptor(
+                name=spec.name,
+                extra=spec.extra,
+                requires_features=spec.requires_features,
+                supports_intervals=spec.supports_intervals,
+                default_params=dict(spec.default_params),
+            )
+            for spec in model_catalog().values()
+        ]
+
+    @application.get("/v1/health")
+    def health() -> dict[str, Any]:
+        """Liveness with the package version and the model inventory."""
+        return {
+            "status": "ok",
+            "version": __version__,
+            "models": sorted(model_catalog()),
+        }
+
+    @application.get("/metrics", response_class=PlainTextResponse)
+    def metrics() -> Response:
+        """Prometheus-format metrics; scraped, never pushed (ADR 0003)."""
+        default_registry.set(
+            "ff_process_uptime_seconds",
+            help_text=_METRIC_HELP["ff_process_uptime_seconds"],
+            value=time.monotonic() - _STARTED_AT,
+        )
+        rss = _resident_memory_bytes()
+        if rss is not None:
+            default_registry.set(
+                "ff_process_rss_bytes",
+                help_text=_METRIC_HELP["ff_process_rss_bytes"],
+                value=float(rss),
+            )
+        default_registry.set(
+            "ff_build_info",
+            help_text=_METRIC_HELP["ff_build_info"],
+            labels={"version": __version__},
+            value=1.0,
+        )
+        return Response(content=default_registry.render(), media_type="text/plain; version=0.0.4")
+
+    return application
+
+
+def _cadence(index: pd.DatetimeIndex) -> str:
+    """Return the index cadence the forecast continues it with.
+
+    Raises:
+        DataValidationError: When the cadence cannot be inferred from at
+            least two consecutive stamps.
+    """
+    if len(index) < _MIN_CADENCE_ROWS:
+        raise DataValidationError(
+            "the history carries a single row; the forecast cadence is ambiguous"
+        )
+    # The future-behavior option returns an offset object instead of a
+    # string and, being set, also silences pandas' migration warning;
+    # ``freqstr`` gives the same string the old behavior returned.
+    with pd.option_context("future.infer_freq_returns_offset", True):
+        inferred = pd.infer_freq(index)
+    if inferred is None:
+        return _median_spacing(index)
+    return str(getattr(inferred, "freqstr", inferred))
+
+
+def _median_spacing(index: pd.DatetimeIndex) -> str:
+    """Fall back to the median spacing as a pandas offset string."""
+    deltas = (index[1:] - index[:-1]).to_numpy()
+    median = pd.Timedelta(np.median(deltas))
+    if median <= pd.Timedelta(0):
+        raise DataValidationError("history timestamps are not strictly increasing")
+    seconds = median.total_seconds()
+    if seconds % _SECONDS_PER_DAY == 0 and seconds >= _SECONDS_PER_DAY:
+        return f"{int(seconds // _SECONDS_PER_DAY)}D"
+    return f"{int(seconds * 1000)}ms"
+
+
+def _resident_memory_bytes() -> int | None:
+    """Return the process RSS, or ``None`` where the platform cannot."""
+    try:
+        # Platform-dependent module: kept lazy so the package imports on
+        # platforms without it (the metric is simply omitted there).
+        import resource  # noqa: PLC0415
+
+        # ru_maxrss is KiB on Linux and bytes on macOS; the serving docs
+        # say which platform the deployment runs on, and Linux containers
+        # are the ADR's deployment shape.
+        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) * 1024
+    except Exception:  # pragma: no cover - platform-dependent
+        return None
+
+
+#: The application uvicorn runs by default.
+app = create_app()

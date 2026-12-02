@@ -65,8 +65,18 @@ models = [
     "statsmodels>=0.14.0",
     "lightgbm>=4.3.0",
 ]
+# The stateless HTTP serving API (ADR 0002). fastapi produces the
+# self-describing OpenAPI schema, uvicorn is the ASGI server the docs
+# run the service with; both stay out of the core install so a plain
+# `pip install forecastforge` keeps working fully offline.
+serving = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+]
 dev = [
     "build>=1.2.0",
+    "fastapi>=0.115.0",  # so the serving contract tests run in CI
+    "httpx>=0.27.0",  # fastapi's TestClient transport
     "pandas-stubs>=2.2",  # pandas does not ship its own type information
     "pyarrow>=15.0",  # so the Parquet code paths are covered in CI
     "ruff>=0.17.0",
@@ -213,6 +223,11 @@ filterwarnings = [
     # resolved environment. Ignore the family by message until matplotlib
     # migrates to pyparsing's snake_case API.
     "ignore:.* deprecated - use ':Warning",
+    # starlette >= 1.10 deprecates the httpx-backed TestClient in favor of
+    # an httpx2 transport; fastapi still re-exports fastapi.testclient and
+    # that is the documented, network-free way the serving contract tests
+    # drive the API. Ignore the family until fastapi migrates.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning",
 ]
 
 [tool.coverage.run]
