@@ -1,0 +1,57 @@
+"""Operational settings for the serving application.
+
+The ADR's operational envelope is explicit: a documented maximum history
+length and a documented horizon cap, overridable from the environment so
+a deployment can tune them without touching code. Everything else about
+the API is fixed by the ADR, not configurable.
+"""
+
+from __future__ import annotations
+
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+__all__ = ["ServingSettings"]
+
+
+class ServingSettings(BaseSettings):
+    """The request limits and identity knobs of the serving application.
+
+    Attributes:
+        max_history_rows: The longest history a request may carry. Longer
+            histories fail fast with HTTP 413 rather than inflating a fit.
+        max_horizon: The longest horizon a request may ask for; beyond it
+            the request is rejected with HTTP 422. Bounds the response and
+            keeps the documented per-model latency budgets meaningful.
+        request_id_header: The header callers use to propagate a
+            correlation ID (ADR 0003).
+
+    Environment override:
+        ``FORECASTFORGE_SERVING_MAX_HISTORY_ROWS``,
+        ``FORECASTFORGE_SERVING_MAX_HORIZON``, and
+        ``FORECASTFORGE_SERVING_REQUEST_ID_HEADER``.
+
+    Raises:
+        ValueError: If any bound is out of range; the server refuses to
+            start with an unsafe limit.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="FORECASTFORGE_SERVING_",
+        frozen=True,
+        extra="ignore",
+    )
+
+    max_history_rows: int = 100_000
+    max_horizon: int = 128
+    request_id_header: str = "X-Request-ID"
+
+    @model_validator(mode="after")
+    def _validate_bounds(self) -> ServingSettings:
+        if self.max_history_rows <= 0:
+            raise ValueError(f"max_history_rows must be positive, got {self.max_history_rows}")
+        if self.max_horizon <= 0:
+            raise ValueError(f"max_horizon must be positive, got {self.max_horizon}")
+        if not self.request_id_header:
+            raise ValueError("request_id_header must be a non-empty header name")
+        return self

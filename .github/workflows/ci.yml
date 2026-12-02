@@ -186,8 +186,8 @@ jobs:
         # Dependabot's github-actions group keeps this ref current.
         uses: astral-sh/setup-uv@v10.4.1
 
-      - name: Sync the locked environment (dev, models, viz)
-        run: uv sync --locked --extra dev --extra models --extra viz
+      - name: Sync the locked environment (dev, models, viz, serving)
+        run: uv sync --locked --extra dev --extra models --extra viz --extra serving
 
       - name: Run the full suite in the locked environment
         run: uv run --no-sync pytest -q --no-cov -rs
