@@ -15,9 +15,10 @@ backtester whose fold boundaries are audited, metrics computed against
 hand-computed values, and a benchmark that reports ties as ties.
 
 > [!WARNING]
-> **ForecastForge is pre-alpha.** Experiment tracking, a serving layer, and
+> **ForecastForge is beta.** Experiment tracking, a serving layer, and
 > monitoring are not implemented yet. What is here — the data layer, feature
-> engineering, models, and evaluation — is complete and tested.
+> engineering, models, and evaluation — is complete and tested, and the API
+> may still change before 1.0.
 
 ## Run it in one minute
 
@@ -123,9 +124,10 @@ features, fit a model, backtest it, forecast ahead, and score it.
 ## FAQ
 
 **Is it production-ready?**
-No — the pre-alpha warning above is the contract. The implemented stages are
-tested (497 tests, strict typing), but experiment tracking, serving, and
-monitoring are planned phases, and the README's roadmap says so plainly.
+It is beta, and the warning above is the contract: the offline evaluation
+scope is feature-complete and tested (497 tests, strict typing), but
+experiment tracking, serving, and monitoring are planned phases, the API
+may still change before 1.0, and the README's roadmap says so plainly.
 
 **Which models are included?**
 `Naive`, `SeasonalNaive`, `MovingAverage`, and `Drift` with no optional

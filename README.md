@@ -17,14 +17,15 @@
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-yellow.svg)](https://www.conventionalcommits.org/en/v1.0.0/)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
-> [!WARNING]
-> **Status: PRE-ALPHA, not production-ready. Experiment tracking, serving and
-> monitoring are not implemented.** What exists and is tested: the core exception
-> hierarchy, a validated `TimeSeries` container with structural validation, a
-> fully-offline data ingestion layer (synthetic source, file loaders, and optional
-> Yahoo Finance connector), a leakage-safe feature engineering framework, a
-> forecaster interface with four baselines and three optional models, and a
-> walk-forward backtester with a reproducible benchmark.
+> [!IMPORTANT]
+> **Status: BETA.** The offline evaluation scope — data ingestion (synthetic
+> source, file loaders, and an optional Yahoo Finance connector), a
+> leakage-safe feature engineering framework, a forecaster interface with
+> four baselines and three optional models, a walk-forward backtester, the
+> reproducible synthetic and real-market benchmarks, and an eight-command
+> CLI — is feature-complete and heavily tested. Experiment tracking, serving
+> and monitoring are not implemented yet, and the API may still change
+> before 1.0.
 
 ## Install
 

@@ -198,7 +198,7 @@ attached to the GitHub Release. The chain has now carried `v0.4.0`,
 | --- | --- | --- |
 | Engineering & packaging | A− | src layout honoured by the wheel, strict typing, honest annotations |
 | Command-line interface | A− | eight deterministic subcommands on a shared option set |
-| Documentation | A | 21 strict-built pages, live site, twelve-badge README, brand mark |
+| Documentation | A | 24 strict-built pages, live site, twelve-badge README, brand mark |
 | Security | A− | CodeQL, scheduled pip-audit, pinned permissions, unprivileged image |
 | Release engineering | A | tag → GitHub Release → PyPI, OIDC, checksums verified |
 | Deployment | A− | real image, smoke-tested in CI |
