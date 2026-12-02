@@ -1,6 +1,6 @@
 # ForecastForge engineering report
 
-**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `cc6284a`, release `0.7.0` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
+**Date:** 2026-12-02 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `441b65d`, release `0.8.0` &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
 
 This report is the closing deliverable of a phased engineering pass over the
 repository. Every number below was verified against the live repository, its
@@ -89,9 +89,11 @@ daily closes fetched through the optional Yahoo Finance connector. Because
 a market series is a vendor record rather than a seed, every report pins
 its data — window, row count, fetch date, and a SHA-256 of the exact frame
 the scores were computed on — so a revision of adjusted history is
-detectable instead of silent. The model set is built by the same function
-in both benchmarks, and a test requires the two to score the same series
-identically to the last bit, so the reports cannot drift apart. The
+detectable instead of silent. The model set is built from the shared
+model catalog (`forecastforge.models.registry`) — the same factory the
+serving API and the monitoring jobs construct models from — and a test
+requires the two benchmarks to score the same series identically to the
+last bit, so the reports cannot drift apart. The
 committed run covers SPY, QQQ, and GLD (2,996 daily closes each,
 2015-01-02 through 2026-12-01); the honest result carries over from the
 synthetic paths — no model beats the naive forecast on any of the three.
@@ -114,9 +116,9 @@ the full compute path inside the container on every push.
 
 ### Quality assurance
 
-- 497 tests, 5,208 test LOC against 6,542 source LOC, run on Python 3.12
+- 586 tests, 6,415 test LOC against 8,454 source LOC, run on Python 3.12
   and 3.13.
-- A **full suite with all extras** job installs `.[dev,models,viz]` and runs
+- A **full suite with all extras** job installs `.[dev,models,viz,serving]` and runs
   the entire suite, so import-time interactions between heavyweight
   dependencies surface in CI instead of a contributor's terminal.
 - A **locked fresh environment** leg installs the committed `uv.lock`
@@ -143,30 +145,32 @@ the full compute path inside the container on every push.
 | `v0.6.0` | the real-market benchmark: SPY, QQQ, and GLD daily closes through the Yahoo connector, with data provenance digests |
 | `v0.6.1` | metadata: the pre-alpha label retired everywhere — beta trove classifier, honest status banners, citation pinned to the release |
 | `v0.7.0` | planning: serving and monitoring designed (ADRs 0002 and 0003), planned-phase pages rewritten as implementation plans, benchmark figure on the landing page |
+| `v0.8.0` | the designed phases become code: the stateless HTTP serving API (ADR 0002), the batch drift/degradation monitors with pinned reports and alert thresholds (ADR 0003), the shared model catalog, `/metrics`, and correlation IDs |
 
-`0.7.0` is live on PyPI; its wheel and sdist SHA-256 digests
-(`6d98908e…`, `a46d52f0…`) are byte-identical to the `SHA256SUMS`
+`0.8.0` is live on PyPI; its wheel and sdist SHA-256 digests
+(`9f54b810…`, `a3a88ab6…`) are byte-identical to the `SHA256SUMS`
 attached to the GitHub Release, and the PyPI page publishes PEP 740
 provenance for both artifacts through Trusted Publisher. The chain has
-now carried `v0.4.0`, `v0.5.0`, `v0.5.1`, `v0.6.0`, `v0.6.1`, and
-`v0.7.0` without manual intervention.
+now carried `v0.4.0`, `v0.5.0`, `v0.5.1`, `v0.6.0`, `v0.6.1`, `v0.7.0`,
+and `v0.8.0` without manual intervention.
 
 The `v0.6.1` release demonstrated a gate working as designed: the
 version bump without a lock refresh made the locked fresh-environment
 leg fail with exactly the error `uv sync --locked` exists to raise, and
 the fix was the one re-lock line the engineering report predicts it
 costs. `v0.7.0` shipped the re-lock inside the release commit, and the
-release commit passed the locked leg on the first try.
+release commit passed the locked leg on the first try. `v0.8.0` repeated
+that: its release commit was green end to end on the first run.
 
 ## 4. Verification evidence
 
 | Claim | Evidence |
 | --- | --- |
-| CI green | 15 checks on the release commit `cc6284a` — 14 green, one coverage-badge run correctly skipped because its trigger was the tag rather than the all-extras leg, none red; the locked leg passed inside the release commit itself because `v0.7.0` shipped the re-lock with the version bump |
-| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.7.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and PEP 740 provenance in the simple index |
-| Checksum integrity | PyPI digests `6d98908e…` (wheel) and `a46d52f0…` (sdist) match the release `SHA256SUMS` exactly |
-| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.7.0` wheel was additionally installed from its release asset into a fresh venv and exercised end to end — CLI pipeline, seasonal-naive forecast, three-model backtest |
-| Full-environment behaviour | the all-extras job runs all 497 tests with statsmodels, lightgbm, and matplotlib installed |
+| CI green | 14 checks on the release commit `441b65d` — all green, none red, and the locked leg passed inside the release commit itself because the re-lock ships with the version bump |
+| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.8.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and the simple index carries the 0.8.0 wheel with its PEP 715 metadata through Trusted Publisher |
+| Checksum integrity | PyPI digests `9f54b810…` (wheel) and `a3a88ab6…` (sdist) match the release `SHA256SUMS` exactly |
+| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.8.0` wheel was additionally installed from its release asset into a fresh venv and exercised end to end — a three-model backtest, a drift-monitor report with pinned digests, and a live uvicorn server whose seasonal-naive HTTP response matched the model fitted directly, with the 404 mapping verified over real sockets |
+| Full-environment behaviour | the all-extras job runs all 586 tests with statsmodels, lightgbm, matplotlib, and fastapi installed |
 | Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green and the site is deployed on every push |
 | Benchmark honesty | both published tables report naive as the tie-winner and explain why; the market report additionally pins its data frames by SHA-256 |
 | Coverage badge | `badges/coverage.json` on main, generated from the all-extras leg's coverage XML and rendered by shields.io at 98%; the 85% gate sits beneath it |
@@ -189,21 +193,27 @@ release commit passed the locked leg on the first try.
   dependency changes; `uv lock --check` fails CI when `pyproject.toml`
   drifts without a re-lock, so the cost is one command, not a detection
   gap.
-- **One documented ignore.** The pytest filter for pyparsing's camelCase
-  deprecation is message-scoped and commented for removal once matplotlib
-  migrates to snake_case.
+- **Two documented ignores.** The pytest filters for pyparsing's camelCase
+  deprecation and for starlette's httpx-TestClient deprecation are both
+  message-scoped and commented for removal once the upstream libraries
+  migrate.
 - **Benchmark scope.** Closed in `0.6.0`: the synthetic report covers the
   deterministic generator and the real-market report covers SPY, QQQ, and
   GLD daily closes with the data frames pinned by SHA-256. Residual scope:
   other asset classes and intraday cadences are unmeasured, and the
   overlapping-folds caveat keeps the real-market verdicts descriptive
   rather than inferential.
-- **Planned phases designed, not implemented.** Serving (ADR 0002:
-  stateless HTTP with fit-per-request semantics) and monitoring (ADR
-  0003: scheduled batch evaluation reusing the audited metrics) are
-  recorded decisions with implementation plans in
-  `docs/serving.md` and `docs/monitoring.md`; no serving or monitoring
-  code exists yet, and the library remains offline-evaluation scoped.
+- **Serving boundary.** Closed in `0.8.0` for the stateless API: the
+  fit-per-request HTTP surface, the shared-catalog model resolution, the
+  documented request limits, and the `/metrics` endpoint all ship.
+  Remaining scope: the registry-shaped serving (fitted artifacts,
+  versioned models) waits for phase 5's model registry, and the serving
+  container and compose stack belong to phase 7.
+- **Monitoring boundary.** The batch machinery — PSI drift, degradation
+  re-scoring, pinned reports, alert thresholds — ships in `0.8.0` and is
+  network-free; by design (ADR 0003) scheduling and alert delivery are
+  the deployment's side of the boundary, so nothing watches the watchers
+  until a deployment wires the cron.
 - **Coverage breadth.** Coverage is gated at 85% and the badge reports
   the whole-tree 98% that only the all-extras leg can measure; the
   core-only legs skip it so their import-interaction signal stays clean.
@@ -214,9 +224,9 @@ release commit passed the locked leg on the first try.
 | --- | --- | --- |
 | Engineering & packaging | A− | src layout honoured by the wheel, strict typing, honest annotations |
 | Command-line interface | A− | eight deterministic subcommands on a shared option set |
-| Documentation | A | 26 strict-built pages, live site, twelve-badge README, brand mark, designed planned-phase pages |
+| Documentation | A | 28 strict-built pages, live site, twelve-badge README, brand mark, shipped-surface serving and monitoring docs |
 | Security | A− | CodeQL, scheduled pip-audit, pinned permissions, unprivileged image |
 | Release engineering | A | tag → GitHub Release → PyPI, OIDC, checksums verified |
 | Deployment | A− | real image, smoke-tested in CI |
-| Quality assurance | A | 497 tests, two interpreters, all-extras and locked legs; coverage gated at 85% and badged at 98% |
-| **Overall** | **A−** | production-ready for its declared offline scope; planned phases documented |
+| Quality assurance | A | 586 tests, two interpreters, all-extras and locked legs; coverage gated at 85% and badged at 98% |
+| **Overall** | **A−** | production-ready for its declared scope — offline evaluation, stateless serving, and batch monitoring; tracking and containers remain planned |
