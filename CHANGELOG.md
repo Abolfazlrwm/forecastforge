@@ -5,10 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.1] - 2026-12-02
 
-Tooling hardening: the strict quality gates now survive a freshly resolved
-environment instead of depending on a warm CI dependency cache.
+Fresh-environment hardening and QA visibility: CI now installs a committed
+dependency lockfile in a pristine environment on every push, and the coverage
+the suite has always enforced is published as a badge on the README.
 
 ### Added
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "forecastforge"
-version = "0.5.0"
+version = "0.5.1"
 description = "ForecastForge: an open-source time-series forecasting library with leakage-safe features, walk-forward evaluation, and a reproducible benchmark."
 readme = "README.md"
 requires-python = ">=3.12"
