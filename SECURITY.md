@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-ForecastForge is currently in a **pre-alpha** phase (see the status
+ForecastForge is currently in a **beta** phase (see the status
 warning in `README.md`). Fixes, including security fixes, land on
 `main`, and the latest tagged release is the best-effort supported
 version. Because the project has not reached 1.0 yet, no release is
