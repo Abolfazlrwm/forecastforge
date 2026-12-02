@@ -101,10 +101,11 @@ def test_regime_change_produces_degradation_verdict(
     monitor = _monitor(reference_series)
     report = monitor.score(recent_series, run_id="weekly-2")
     assert report.degraded
-    above = [name for name in report.models if report.degradation[name] > report.threshold_multiple]
-    # Four of the six baselines breach the bound; three is the robust
-    # assertion — a small change in one model must not flip the test.
-    assert len(above) >= 3
+    # The dependency-free baselines carry the verdict: their degradation
+    # is driven by the shock's noise structure, not by the statsmodels
+    # version, so the two are asserted everywhere. How many of the
+    # optional models also breach the bound varies with their library
+    # versions and is deliberately not pinned.
     for name in ("naive", "drift"):
         assert report.degradation[name] > report.threshold_multiple
 
@@ -144,6 +145,19 @@ def test_monitor_rejects_invalid_configuration(reference_series: pd.Series) -> N
 
 def test_monitor_rejects_feature_requiring_models(reference_series: pd.Series) -> None:
     """Feature-requiring models cannot be scored on a univariate history."""
-    all_models = build_models(BenchmarkConfig(seeds=(3,), length=600, horizon=5, season=5))
+    from forecastforge.models.baselines import Naive
+
+    class _FeatureHungry(Naive):
+        """A baseline that declares the exogenous requirement.
+
+        The main CI job installs dev only, so the catalog's LightGBM
+        entry may be absent there; a local subclass pins the boundary
+        deterministically in every environment.
+        """
+
+        requires_features = True
+
+    models = dict(_benchmark_models())
+    models["feature_hungry"] = _FeatureHungry(horizon=_FOLD_CONFIG.horizon)
     with pytest.raises(DataValidationError, match="feature-requiring"):
-        PerformanceMonitor(reference_series, all_models, _FOLD_CONFIG)
+        PerformanceMonitor(reference_series, models, _FOLD_CONFIG)
