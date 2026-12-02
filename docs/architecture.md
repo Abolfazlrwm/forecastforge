@@ -9,8 +9,8 @@ model serving and monitoring.
 ## Current Status
 
 **Implemented across all stages.** The data, feature, model, evaluation,
-serving, monitoring, and tracking stages are built and tested; the model
-registry (phase 5's second half) remains open.
+serving, monitoring, tracking, and registry stages are built and tested;
+phase 5 is closed.
 
 | Stage | Package | Status |
 |---|---|---|
@@ -22,6 +22,7 @@ registry (phase 5's second half) remains open.
 | Models | `models` | Implemented |
 | Evaluation | `evaluation` | Implemented |
 | Tracking | `tracking` | Implemented (ADR 0004) |
+| Model registry | `registry` | Implemented (ADR 0005) |
 | Serving | `serving` | Implemented (ADR 0002) |
 | Monitoring | `monitoring` | Implemented (ADR 0003) |
 | Orchestration | `pipelines` | Implemented |

@@ -5,8 +5,9 @@
     **Implemented.** The run store ships in `src/forecastforge/tracking/`
     per [ADR 0004](adr/0004-track-runs-as-digest-pinned-directories.md) —
     file-backed, digest-pinned, no server, no new dependency. The model
-    registry (phase 5's second half) builds on these records and stays
-    open.
+    registry (phase 5's second half) builds on these records and ships
+    with it: see [docs/registry.md](registry.md) and
+    [ADR 0005](adr/0005-register-models-as-pointers-to-runs.md).
 
 ## What was built
 
@@ -63,10 +64,12 @@ audit a run without this library installed.
 
 The store is deliberately not a service: single-process usage (the CLI,
 the batch jobs, a notebook) is the supported surface, and a deployment
-that needs concurrent writers should front it with a server, which is
-the open half of phase 5 — the model registry. The serving design in
-[ADR 0002](adr/0002-serve-through-stateless-http.md) already reserved
-the route a registry-backed artifact endpoint would extend.
+that needs concurrent writers should front it with a server. The model
+registry ([ADR 0005](adr/0005-register-models-as-pointers-to-runs.md))
+is the file-backed pointer layer over these records; the serving design
+in [ADR 0002](adr/0002-serve-through-stateless-http.md) stays
+stateless, and a registry-backed deployment resolves the pointer
+itself.
 
 ## Rollout status
 
@@ -75,6 +78,6 @@ the route a registry-backed artifact endpoint would extend.
 2. ✅ The CLI carries `runs list`, `runs show`, and `pipeline --track`.
 3. ✅ The API reference documents every public symbol
    ([api/tracking.md](api/tracking.md)).
-4. ⏳ The model registry — a registered model as a pointer to the run
-   that produced it and the artifact that run pinned — is the second
-   half of phase 5.
+4. ✅ The model registry (ADR 0005) — a registered model as a pointer
+   to the run that produced it and the artifact that run pinned —
+   ships in `src/forecastforge/registry/`, closing phase 5.

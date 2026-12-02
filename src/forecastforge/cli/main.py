@@ -13,6 +13,8 @@ Each subcommand drives one implemented stage end to end:
 * ``pipeline``  — generate a series from a seed and backtest it in one call
   (see :mod:`forecastforge.pipelines`).
 * ``runs``      — list or show tracked experiment runs (ADR 0004).
+* ``registry``  — register, show, verify, and promote model versions that
+  point into the run store (ADR 0005).
 
 All commands run offline; none of them touch the network.
 """
@@ -59,6 +61,7 @@ from forecastforge.features import (
     Volatility,
 )
 from forecastforge.pipelines import PipelineConfig, PipelineResult, build_models, run
+from forecastforge.registry import ModelRegistry, Verification
 from forecastforge.schemas import TimeSeries, TimeSeriesMetadata
 from forecastforge.tracking import Run, RunStore, load_run_record
 
@@ -504,6 +507,115 @@ def _cmd_runs_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_registry_root_option(parser: argparse.ArgumentParser) -> None:
+    """Add the shared registry-root option to the registry children."""
+    parser.add_argument(
+        "--registry-root",
+        type=Path,
+        default=None,
+        dest="registry_root",
+        help="registry root (default: mlregistry)",
+    )
+
+
+def _cmd_registry_list(args: argparse.Namespace) -> int:
+    """List the registered models as a table."""
+    registry = ModelRegistry(args.registry_root)
+    models = registry.list_models()
+    if not models:
+        _emit(f"no models registered under {registry.root}/")
+        return 0
+    width = max(len(model.name) for model in models)
+    _emit(f"{'model':<{width}}  {'versions':<8}  {'staging':<9}  {'production':<10}  latest")
+    for model in models:
+        staging = f"v{model.stages['staging']}" if "staging" in model.stages else "-"
+        production = f"v{model.stages['production']}" if "production" in model.stages else "-"
+        latest = model.versions[-1].pointer_line() if model.versions else "-"
+        _emit(
+            f"{model.name:<{width}}  {len(model.versions):<8}  {staging:<9}"
+            f"  {production:<10}  {latest}"
+        )
+    return 0
+
+
+def _cmd_registry_show(args: argparse.Namespace) -> int:
+    """Show one model's full registry record as JSON."""
+    registry = ModelRegistry(args.registry_root)
+    model = registry.show(args.name)
+    if args.version is not None:
+        resolved = model.version(args.version)
+        _emit(f"# {resolved.model} v{resolved.version}")
+        _emit("")
+        _emit(resolved.pointer_line())
+        _emit(f"registered {resolved.registered_utc}")
+        if resolved.description:
+            _emit(f"description: {resolved.description}")
+        return 0
+    _emit(f"# Model {model.name} ({len(model.versions)} version(s))")
+    _emit("")
+    for resolved in model.versions:
+        _emit(resolved.pointer_line())
+    for stage in ("staging", "production"):
+        pointer = model.stage_version(stage)
+        if pointer is not None:
+            _emit(f"{stage}: v{pointer.version}")
+    return 0
+
+
+def _split_tags(raw: list[str]) -> dict[str, str]:
+    """Parse repeated ``--tag key=value`` options into a mapping."""
+    tags: dict[str, str] = {}
+    for item in raw:
+        if "=" not in item:
+            raise DataError(f"--tag expects key=value, got {item!r}")
+        key, value = item.split("=", 1)
+        if not key:
+            raise DataError(f"--tag expects key=value, got {item!r}")
+        tags[key] = value
+    return tags
+
+
+def _cmd_registry_register(args: argparse.Namespace) -> int:
+    """Register one version pointing at a run's pinned artifact."""
+    registry = ModelRegistry(args.registry_root)
+    resolved = registry.register(
+        args.name,
+        args.run_id,
+        args.artifact,
+        store_root=args.store,
+        description=args.description,
+        tags=_split_tags(args.tag or []),
+    )
+    _emit(f"registered {resolved.pointer_line()}")
+    _emit(f"record: {registry.root / args.name / 'model.json'}")
+    verification = registry.verify(args.name, version=resolved.version, store_root=args.store)
+    _emit(f"verify : {verification.summary_line()}")
+    return 0
+
+
+def _cmd_registry_verify(args: argparse.Namespace) -> int:
+    """Re-hash a version's artifact and compare every pin."""
+    registry = ModelRegistry(args.registry_root)
+    verification: Verification = registry.verify(
+        args.name, version=args.version, store_root=args.store
+    )
+    _emit(f"model    : {verification.model} v{verification.version}")
+    _emit(f"pointer  : run {verification.run_id}, artifact {verification.artifact!r}")
+    _emit(f"pinned   : {verification.expected_sha256}")
+    _emit(f"record   : {verification.record_sha256 or 'gone'}")
+    _emit(f"bytes    : {verification.actual_sha256 or 'gone'}")
+    _emit(f"verdict  : {verification.verdict}")
+    return 0 if verification.verdict == "verified" else 1
+
+
+def _cmd_registry_promote(args: argparse.Namespace) -> int:
+    """Point a stage (staging or production) at a version."""
+    registry = ModelRegistry(args.registry_root)
+    resolved = registry.promote(args.name, args.version, args.stage)
+    _emit(f"promoted {resolved.model} v{resolved.version} to {args.stage}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the ``forecastforge`` argument parser."""
     parser = argparse.ArgumentParser(
@@ -600,6 +712,7 @@ def build_parser() -> argparse.ArgumentParser:
     pipeline.set_defaults(handler=_cmd_pipeline)
 
     _add_runs_subcommand(subparsers)
+    _add_registry_subcommand(subparsers)
 
     return parser
 
@@ -617,6 +730,72 @@ def _add_runs_subcommand(
     runs_show.add_argument("run_id", help="the run identifier to show")
     runs_show.add_argument("--store", type=Path, default=None, help="store root (default: mlruns)")
     runs_show.set_defaults(handler=_cmd_runs_show)
+
+
+def _add_registry_subcommand(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """Register the ``registry`` subcommand and its five children."""
+    registry = subparsers.add_parser(
+        "registry",
+        help="register, show, verify, and promote model versions (ADR 0005)",
+    )
+    registry_sub = registry.add_subparsers(dest="registry_command", required=True)
+
+    registry_list = registry_sub.add_parser("list", help="one row per registered model")
+    _add_registry_root_option(registry_list)
+    registry_list.set_defaults(handler=_cmd_registry_list)
+
+    registry_show = registry_sub.add_parser("show", help="one model's registry record")
+    registry_show.add_argument("name", help="the model name to show")
+    registry_show.add_argument("--version", type=int, default=None, help="show one version block")
+    _add_registry_root_option(registry_show)
+    registry_show.set_defaults(handler=_cmd_registry_show)
+
+    registry_register = registry_sub.add_parser(
+        "register", help="append a version pointing at a run's pinned artifact"
+    )
+    registry_register.add_argument("name", help="model name to register under")
+    registry_register.add_argument("run_id", help="the finished run that produced the artifact")
+    registry_register.add_argument(
+        "artifact", help="artifact name inside the run's artifacts/ folder"
+    )
+    registry_register.add_argument(
+        "--store", type=Path, default=None, help="run store root (default: mlruns)"
+    )
+    registry_register.add_argument("--description", default=None, help="free-form description")
+    registry_register.add_argument(
+        "--tag", action="append", default=[], metavar="KEY=VALUE", help="a tag (repeatable)"
+    )
+    _add_registry_root_option(registry_register)
+    registry_register.set_defaults(handler=_cmd_registry_register)
+
+    registry_verify = registry_sub.add_parser(
+        "verify", help="re-hash a version's artifact and compare every pin"
+    )
+    registry_verify.add_argument("name", help="the model name to verify")
+    registry_verify.add_argument(
+        "--version", type=int, default=None, help="version to verify (default: latest)"
+    )
+    registry_verify.add_argument(
+        "--store", type=Path, default=None, help="run store root (default: mlruns)"
+    )
+    _add_registry_root_option(registry_verify)
+    registry_verify.set_defaults(handler=_cmd_registry_verify)
+
+    registry_promote = registry_sub.add_parser(
+        "promote", help="point a stage (staging or production) at a version"
+    )
+    registry_promote.add_argument("name", help="the model name to promote")
+    registry_promote.add_argument("version", type=int, help="the version number to promote")
+    registry_promote.add_argument(
+        "--stage",
+        choices=("staging", "production"),
+        required=True,
+        help="the stage to point at the version",
+    )
+    _add_registry_root_option(registry_promote)
+    registry_promote.set_defaults(handler=_cmd_registry_promote)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -1,0 +1,115 @@
+"""Tests for fitted-model JSON serialization (ADR 0005).
+
+The round trip is the registry's artifact story: a fitted baseline
+serializes to one JSON file, the file pins its own digest, and the
+restored model predicts exactly what the original did. The optional
+estimator-backed models refuse the round trip rather than write a
+degraded record.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from forecastforge.core.errors import TrackingError
+from forecastforge.models import Drift, MovingAverage, Naive, SeasonalNaive
+from forecastforge.models.statistical import ETSForecaster
+from forecastforge.registry import load_model, save_model
+
+
+def _series(length: int = 60) -> pd.Series:
+    """A deterministic series long enough for every baseline."""
+    index = pd.date_range("2026-01-01", periods=length, freq="B")
+    return pd.Series(
+        100.0 + np.arange(length, dtype="float64") * 0.5 + np.sin(np.arange(length)),
+        index=index,
+    )
+
+
+@pytest.mark.parametrize(
+    ("model", "horizon"),
+    [
+        (Naive(horizon=5), 5),
+        (SeasonalNaive(season=7, horizon=9), 9),
+        (MovingAverage(window=20, horizon=4), 4),
+        (Drift(window=20, horizon=7), 7),
+        (Drift(window=None, horizon=2), 2),
+    ],
+    ids=["naive", "seasonal", "moving-average", "drift-windowed", "drift-full"],
+)
+def test_round_trip_restores_the_forecast(model: Naive, horizon: int, tmp_path: Path) -> None:
+    original = model.fit(_series())
+    path = tmp_path / "model.json"
+    save_model(original, path)
+    restored = load_model(path)
+    assert type(restored) is type(original)
+    assert restored.horizon == horizon
+    np.testing.assert_array_equal(restored.predict(), original.predict())
+
+
+def test_serialization_is_stable_for_a_fitted_state(tmp_path: Path) -> None:
+    original = Drift(window=20, horizon=7).fit(_series())
+    first, second = tmp_path / "a.json", tmp_path / "b.json"
+    save_model(original, first)
+    save_model(original, second)
+    digest_a = hashlib.sha256(first.read_bytes()).hexdigest()
+    digest_b = hashlib.sha256(second.read_bytes()).hexdigest()
+    assert digest_a == digest_b
+
+
+def test_saved_record_carries_the_format_and_state(tmp_path: Path) -> None:
+    original = Naive(horizon=3).fit(_series())
+    path = tmp_path / "model.json"
+    save_model(original, path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    assert record["format"] == "forecastforge-model"
+    assert record["format_version"] == 1
+    assert record["model"] == "naive"
+    assert record["config"] == {"horizon": 3}
+    assert record["state"]["last_value"] == original.predict()[0]
+
+
+def test_load_rejects_a_foreign_record(tmp_path: Path) -> None:
+    path = tmp_path / "model.json"
+    path.write_text('{"model": "naive"}\n', encoding="utf-8")
+    with pytest.raises(TrackingError, match="does not carry"):
+        load_model(path)
+
+
+def test_load_rejects_malformed_json(tmp_path: Path) -> None:
+    path = tmp_path / "model.json"
+    path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(TrackingError, match="not valid JSON"):
+        load_model(path)
+
+
+def test_load_rejects_an_unknown_model(tmp_path: Path) -> None:
+    path = tmp_path / "model.json"
+    record = {
+        "format": "forecastforge-model",
+        "format_version": 1,
+        "model": "martingale",
+        "config": {},
+        "state": {},
+    }
+    path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(TrackingError, match="catalog does not list"):
+        load_model(path)
+
+
+def test_save_rejects_an_unfitted_model(tmp_path: Path) -> None:
+    with pytest.raises(TrackingError, match="not fitted"):
+        save_model(Naive(horizon=1), tmp_path / "model.json")
+
+
+def test_save_rejects_a_model_without_serialization_support(tmp_path: Path) -> None:
+    pytest.importorskip("statsmodels")
+    model = ETSForecaster(horizon=3).fit(_series())
+    with pytest.raises(TrackingError, match="does not support JSON serialization"):
+        save_model(model, tmp_path / "model.json")

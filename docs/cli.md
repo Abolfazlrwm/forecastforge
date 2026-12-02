@@ -167,6 +167,23 @@ Pass `--track` to record the run in the tracking store ([ADR
 the generated series' provenance digest, every model's metrics, and the
 summary table as an artifact land under `mlruns/`.
 
+### `registry`
+
+Registers, inspects, verifies, and promotes model versions that point
+into the run store ([ADR 0005](adr/0005-register-models-as-pointers-to-runs.md)):
+
+```bash
+forecastforge registry list                                # one row per model
+forecastforge registry show spy-drift                      # versions + stage pointers
+forecastforge registry register spy-drift <run-id> model.json --tag asset=SPY
+forecastforge registry verify spy-drift                    # exit 0 only when verified
+forecastforge registry promote spy-drift 1 --stage production
+```
+
+`register` requires a finished run that carries the named artifact and
+verifies as it registers; `verify` re-hashes the pointed-to bytes and
+compares every pin (registry, run record, bytes on disk).
+
 ### `runs`
 
 Lists or shows the tracked runs:

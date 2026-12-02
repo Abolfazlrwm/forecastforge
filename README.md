@@ -24,9 +24,8 @@
 > four baselines and three optional models, a walk-forward backtester, the
 > reproducible synthetic and real-market benchmarks, a stateless HTTP
 > serving API, batch drift/performance monitoring, digest-pinned
-> experiment tracking, and a nine-command CLI — is feature-complete and
-> heavily tested. The model registry is the one phase still open, and
-> the API may still change before 1.0.
+> experiment tracking with a model registry, and a ten-command CLI — is
+> feature-complete and heavily tested. The API may still change before 1.0.
 
 ## Install
 
@@ -96,8 +95,8 @@ scale. Concretely, the project is working toward:
 
 The diagram below shows the **target architecture** and marks which stages
 exist today. Ingestion, feature engineering, model training/evaluation,
-serving, monitoring, and experiment tracking are implemented and tested;
-the model registry remains open.
+serving, monitoring, experiment tracking, and the model registry are
+implemented and tested.
 
 ```mermaid
 flowchart TD
@@ -176,6 +175,7 @@ forecastforge/
 │       ├── models/            # Forecaster interface, baselines, optional models
 │       ├── evaluation/        # Metrics, walk-forward backtester, benchmark
 │       ├── tracking/          # Digest-pinned run store (ADR 0004)
+│       ├── registry/          # Model registry: pointers into the run store (ADR 0005)
 │       ├── serving/           # Stateless HTTP serving API (FastAPI)
 │       ├── monitoring/        # Drift & performance batch monitoring
 │       ├── pipelines/         # Seed-to-backtest orchestration
@@ -214,6 +214,7 @@ forecastforge/
 │   └── external/              # Data sourced from third parties
 ├── models/                    # Serialized model artifacts (git-ignored)
 ├── mlruns/                    # Experiment tracking store (git-ignored)
+├── mlregistry/                # Model registry records (git-ignored)
 ├── pyproject.toml             # Packaging, dependency, and tool configuration
 ├── mkdocs.yml                 # Documentation site configuration (Material)
 ├── Makefile                   # Common developer workflows
@@ -324,8 +325,6 @@ are implemented, tested, containerized, and published to PyPI on every
 
 What does **not** exist yet (by design):
 
-- The model registry — a registered model as a pointer to the run that
-  produced it (phase 5's second half, after the tracking store of ADR 0004).
 - TLS termination, rate limiting, and horizontal-scaling plumbing for the
   serving API — deployment infrastructure that stays outside the library
   and outside the images.
@@ -506,9 +505,9 @@ cadence is rejected rather than forecast against invented dates.
 The full option reference lives in [docs/cli.md](docs/cli.md) and on the
 [documentation site](https://abolfazlrwm.github.io/forecastforge/cli/).
 
-A model registry (the second half of phase 5) and a public showcase
-site (phase 9) remain planned; the serving layer, its containers, and
-the monitoring schedule shipped in v0.8.0–v0.9.0.
+A public showcase site (phase 9) remains planned; the serving layer,
+its containers, the monitoring schedule, and the model registry shipped
+in v0.8.0–v0.11.0.
 
 ## Serving forecasts over HTTP
 
@@ -614,7 +613,7 @@ for the extended development guide.
 | 2 | Feature engineering framework: `FeatureSet`, causal transforms, pipeline, leakage tests | ✅ Completed |
 | 3 | Models + evaluation framework: `Forecaster` interface, baselines, optional ETS/ARIMA/LightGBM, metrics, walk-forward backtester, benchmark | ✅ Completed |
 | 4 | CLI / pipeline orchestration: `forecastforge` console script, seed-to-backtest `pipelines` module | ✅ Completed |
-| 5 | Experiment tracking (digest-pinned run store, ADR 0004) ✅ shipped; model registry ⏳ open | 🟡 In progress |
+| 5 | Experiment tracking (digest-pinned run store + model registry, ADRs 0004 + 0005) | ✅ Completed |
 | 6 | Serving layer / inference API (stateless HTTP, per ADR 0002) | ✅ Completed |
 | 7 | Containerized deployment (CLI + serving images, compose, CI socket smoke, per ADR 0002) | ✅ Completed |
 | 8 | Observability: batch drift/performance monitoring with pinned reports (per ADR 0003); alerting thresholds shipped | ✅ Completed |
@@ -622,9 +621,8 @@ for the extended development guide.
 
 This roadmap will evolve; significant architectural choices will be
 captured as ADRs under [`docs/adr/`](docs/adr/) as they are made.
-**Phases 0–4, 6, 7, and 8 are completed; phase 5 shipped its tracking
-store (ADR 0004) with the model registry still open, and phase 9's
-showcase work remains.**
+**Phases 0–8 are completed (phase 5 closed with the model registry,
+ADR 0005, in v0.11.0); phase 9's showcase work remains.**
 
 ## Contributing
 
