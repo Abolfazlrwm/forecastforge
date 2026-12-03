@@ -78,6 +78,12 @@ Every path below is fully offline and deterministic.
 
 ## See it run
 
+The fastest way to see the machinery move is the
+[interactive demo](demo.md): a walk-forward backtest you can click through —
+switch the model, scrub the fold slider, watch the error grow with the
+horizon — computed entirely from the library's own code paths, embedded in
+the page with no network and no external JavaScript.
+
 ![Fold layout of the walk-forward backtest and the MASE of each baseline against naive parity](assets/backtest_overview.png)
 
 The figure is produced by `examples/03_backtesting.py`: fifty expanding
@@ -91,7 +97,10 @@ models and reports its result — including when the result is a tie.
 The benchmark figure spans all seven models across five seeded series; the
 [full table](assets/benchmark_results.md) carries the numbers, and the
 [real-market report](assets/market_benchmark_results.md) repeats the
-methodology on SPY, QQQ, and GLD daily closes.
+methodology on SPY, QQQ, and GLD daily closes. How fast all of this runs —
+pipeline throughput, backtest cost per fold, per-model latency — is measured,
+not claimed: the [performance report](performance.md) pins the numbers and
+the environment they were taken on.
 
 ## What makes it different
 

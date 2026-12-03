@@ -245,6 +245,19 @@ jobs:
       - name: Run the benchmark in fast mode
         run: make benchmark-fast
 
+      # The scaling report is a reporting tool like the benchmark; its fast
+      # mode runs in seconds and keeps the tool from regressing silently.
+      - name: Run the scaling report in fast mode
+        run: make performance-fast
+
+      # The demo snapshot generator is a reporting tool too: build its page
+      # in a scratch directory so a schema or determinism break fails CI.
+      - name: Smoke the interactive demo generator
+        run: |
+          python -m forecastforge.evaluation.demo --fast --output-dir /tmp/demo-smoke
+          test -f /tmp/demo-smoke/demo.md
+          test -f /tmp/demo-smoke/assets/demo_data.json
+
   # The CLI image is a deliverable, not a placeholder: it is the "run the
   # demo without installing anything" path documented in the README, so a
   # broken build or entrypoint must fail CI exactly like a broken wheel.
