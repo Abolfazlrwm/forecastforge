@@ -69,7 +69,7 @@ def fixture(series: pd.Series, tmp_path: Path) -> RegistryFixture:
 def client(fixture: RegistryFixture) -> TestClient:
     settings = ServingSettings(
         registry_root=fixture.registry_root,
-        run_store_root=fixture.store_root,
+        run_store=fixture.store_root,
     )
     return TestClient(create_app(settings))
 
@@ -264,7 +264,7 @@ def test_registry_forecasts_do_not_touch_the_served_request_log(
     log_path = tmp_path / "requests.jsonl"
     settings = ServingSettings(
         registry_root=fixture.registry_root,
-        run_store_root=fixture.store_root,
+        run_store=fixture.store_root,
         request_log_path=log_path,
     )
     client = TestClient(create_app(settings))
