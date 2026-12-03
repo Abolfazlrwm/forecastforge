@@ -395,7 +395,7 @@ jobs:
 
       - name: Smoke-test registry-backed serving over real HTTP
         run: |
-          docker exec -u root serving-registry-smoke python - <<'FIXTURE'
+          docker exec -i -u root serving-registry-smoke python - <<'FIXTURE'
           import pandas as pd
           from forecastforge.models import SeasonalNaive
           from forecastforge.registry import ModelRegistry, save_model
@@ -488,7 +488,7 @@ jobs:
 
       - name: Refuse a tampered artifact over real HTTP
         run: |
-          docker exec -u root serving-registry-smoke python - <<'TAMPER'
+          docker exec -i -u root serving-registry-smoke python - <<'TAMPER'
           import pathlib
 
           artifact = next(pathlib.Path("/data/mlruns").glob("*/artifacts/model.json"))
