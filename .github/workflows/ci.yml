@@ -190,12 +190,16 @@ jobs:
         run: uv sync --locked --extra dev --extra models --extra viz --extra serving
 
       - name: Run the full suite in the locked environment
+        # Actions runs steps with bash -e -o pipefail; capture the suite's
+        # output to a file first, then emit the failure tail as annotations
+        # (the default "exit code 1" annotation names nothing).
         run: |
-          set -o pipefail
-          uv run --no-sync pytest -q --no-cov -rs --tb=short 2>&1 | tee /tmp/pytest-locked.log
-          code=$PIPESTATUS
+          set +e
+          uv run --no-sync pytest -q --no-cov -rs --tb=short > /tmp/pytest-locked.log 2>&1
+          code=$?
+          tail -n 30 /tmp/pytest-locked.log
           if [ "$code" -ne 0 ]; then
-            tail -n 40 /tmp/pytest-locked.log | while IFS= read -r line; do
+            tail -n 10 /tmp/pytest-locked.log | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
@@ -404,7 +408,7 @@ jobs:
 
       - name: Smoke-test registry-backed serving over real HTTP
         run: |
-          docker exec -i -u root serving-registry-smoke python - <<'FIXTURE'
+          docker exec -i -u root serving-registry-smoke python - > /tmp/fixture.out 2>&1 <<'FIXTURE'
           import pandas as pd
           from forecastforge.models import SeasonalNaive
           from forecastforge.registry import ModelRegistry, save_model
@@ -424,14 +428,16 @@ jobs:
           registry.promote("smoke-drift", 1, "production")
           print("fixture ready:", run.run_id)
           FIXTURE
-
-          python3 - <<'EOF' || {
-            echo "::error::registry smoke script failed"
-            docker logs serving-registry-smoke 2>&1 | tail -n 30 | while IFS= read -r line; do
-              echo "::error::server: $line"
+          fixture_code=$?
+          cat /tmp/fixture.out
+          if [ "$fixture_code" -ne 0 ]; then
+            tail -n 10 /tmp/fixture.out | while IFS= read -r line; do
+              echo "::error::fixture: $line"
             done
-            exit 1
-          }
+            exit "$fixture_code"
+          fi
+
+          python3 - > /tmp/smoke.out 2>&1 <<'EOF'
           import json
           import time
           import urllib.error
@@ -500,10 +506,21 @@ jobs:
           assert status == 200 and "ff_registry_forecasts_total" in metrics_text
           print("registry metrics ok")
           EOF
+          smoke_code=$?
+          cat /tmp/smoke.out
+          if [ "$smoke_code" -ne 0 ]; then
+            tail -n 10 /tmp/smoke.out | while IFS= read -r line; do
+              echo "::error::smoke: $line"
+            done
+            docker logs serving-registry-smoke 2>&1 | tail -n 10 | while IFS= read -r line; do
+              echo "::error::server: $line"
+            done
+            exit "$smoke_code"
+          fi
 
       - name: Refuse a tampered artifact over real HTTP
         run: |
-          docker exec -i -u root serving-registry-smoke python - <<'TAMPER'
+          docker exec -i -u root serving-registry-smoke python - > /tmp/tamper.out 2>&1 <<'TAMPER'
           import pathlib
 
           artifact = next(pathlib.Path("/data/mlruns").glob("*/artifacts/model.json"))
@@ -514,13 +531,7 @@ jobs:
           print("artifact tampered:", artifact)
           TAMPER
 
-          python3 - <<'EOF' || {
-            echo "::error::tamper step failed"
-            docker logs serving-registry-smoke 2>&1 | tail -n 30 | while IFS= read -r line; do
-              echo "::error::server: $line"
-            done
-            exit 1
-          }
+          python3 - > /tmp/refuse.out 2>&1 <<'EOF'
           import json
           import urllib.error
           import urllib.request
@@ -540,6 +551,14 @@ jobs:
               assert "drifted" in body and "refused" in body, body
               print("tampered artifact refused:", body[:100])
           EOF
+          refuse_code=$?
+          cat /tmp/refuse.out
+          if [ "$refuse_code" -ne 0 ]; then
+            tail -n 10 /tmp/refuse.out | while IFS= read -r line; do
+              echo "::error::refuse: $line"
+            done
+            exit "$refuse_code"
+          fi
 
       - name: Stop the configured API
         if: always()
