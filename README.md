@@ -457,6 +457,12 @@ real, seed-pinned walk-forward backtest into the documentation site: switch
 models, scrub through folds, and watch how error grows with the horizon — all
 client-side, no network, no external JavaScript.
 
+![Animated walkthrough of the interactive demo: scrubbing the fold slider, switching models, and flipping to the per-step error view](docs/assets/demo_screencast.gif)
+
+The walkthrough above is captured by
+[`scripts/demo_screencast.py`](scripts/demo_screencast.py) driving the page's
+own controls in a headless browser — the same clicks a visitor makes.
+
 **The measured result is that no model beats the naive forecast.** ARIMA scores
 a mean MASE of 1.087 against naive's 1.088, a 0.001 difference on a 0.141
 seed-to-seed spread, which is a tie, not a win. ETS and drift land within
@@ -474,6 +480,12 @@ SHA-256 of the exact data in
 [docs/assets/market_benchmark_results.md](docs/assets/market_benchmark_results.md).
 On real prices, too, no model beats the naive forecast, and the report says
 so rather than tuning until it doesn't.
+
+How fast all of this runs on those real closes is measured too:
+`make performance-market` repeats the scaling measurements — pipeline
+throughput, backtest cost per fold, per-model fit+predict latency — over
+SPY, QQQ, and GLD with the frames pinned by SHA-256, and writes
+[docs/assets/market_performance.md](docs/assets/market_performance.md).
 
 What this demonstrates:
 
@@ -592,6 +604,7 @@ Day-to-day commands, all defined in the [Makefile](Makefile):
 | `make demo` | Run the end-to-end offline demo through the CLI (writes `data/demo/`) |
 | `make benchmark` | Run the offline model benchmark and refresh `docs/assets/` (needs `[models,viz]`) |
 | `make performance` | Run the scaling measurements and refresh `docs/performance.md` (needs `[viz]`) |
+| `make performance-market` | Run the scaling measurements over real market closes (needs `[data,models,viz]` and network) |
 | `make demo-data` | Regenerate the interactive demo snapshot and page (`docs/demo.md`) |
 | `make docs-build` | Build the documentation site into `site/` (needs `[docs]`) |
 | `make docs-serve` | Serve the documentation site locally at 127.0.0.1:8000 |

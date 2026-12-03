@@ -6,7 +6,9 @@ measurement below is a median over
 deterministic synthetic series this library ships — the same data the
 [benchmark](assets/benchmark_results.md) scores. The numbers are
 wall-clock, not promises: rerun `make performance` on your machine
-and compare on your own terms.
+and compare on your own terms. The same measurements over real
+market closes live in the
+[real-market performance report](assets/market_performance.md).
 
 ## Environment
 
@@ -14,7 +16,7 @@ and compare on your own terms.
 | --- | --- |
 | Python | 3.12.16 |
 | Platform | Linux 5.10.134-013.15.kangaroo.al8.x86_64 x86_64 |
-| forecastforge | 0.12.0 |
+| forecastforge | 0.14.0 |
 | numpy | 2.5.5 |
 | pandas | 3.1.2 |
 
@@ -27,9 +29,9 @@ how long the series is.
 
 | Rows | Milliseconds | Rows per second |
 | ---: | ---: | ---: |
-| 1,000 | 6.7 | 149,150 |
-| 5,000 | 7.3 | 680,413 |
-| 20,000 | 11.1 | 1,807,565 |
+| 1,000 | 6.7 | 149,520 |
+| 5,000 | 7.6 | 656,304 |
+| 20,000 | 10.8 | 1,848,013 |
 
 ## Backtest wall time versus fold count
 
@@ -42,9 +44,9 @@ Models: `naive`, `seasonal_naive`, `moving_average`, `drift`, `ets`.
 
 | Step | Folds | Seconds | Milliseconds per fold |
 | ---: | ---: | ---: | ---: |
-| 200 | 5 | 0.179 | 35.9 |
-| 60 | 17 | 0.604 | 35.5 |
-| 20 | 50 | 1.833 | 36.7 |
+| 200 | 5 | 0.183 | 36.5 |
+| 60 | 17 | 0.609 | 35.8 |
+| 20 | 50 | 1.855 | 37.1 |
 
 ## Per-model fit + predict latency
 
@@ -58,9 +60,9 @@ API pays exactly this cost on every request, by design.
 | `seasonal_naive` | 0.2 |
 | `moving_average` | 0.3 |
 | `drift` | 0.2 |
-| `ets` | 24.6 |
-| `arima` | 24.4 |
-| `lightgbm` | 272.8 |
+| `ets` | 25.4 |
+| `arima` | 25.0 |
+| `lightgbm` | 268.9 |
 
 Models marked *not installed* are listed because the serving API can
 be configured to serve them; their extra simply was not installed

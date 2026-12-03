@@ -68,10 +68,14 @@ __all__ = [
     "ModelLatency",
     "ScalingConfig",
     "ScalingResult",
+    "build_backtest_models",
+    "feature_matrix",
+    "feature_pipeline",
     "main",
     "render_markdown",
     "run_scaling",
     "save_report",
+    "time_callable",
 ]
 
 _PYPLOT = optional_import("matplotlib.pyplot")
@@ -219,7 +223,7 @@ def _median(values: Sequence[float]) -> float:
     return float(np.median(np.asarray(values, dtype="float64")))
 
 
-def _time_callable(fn: Callable[[], None], repeats: int) -> float:
+def time_callable(fn: Callable[[], None], repeats: int) -> float:
     """Return the median wall-clock seconds of ``fn`` over ``repeats`` runs.
 
     One untimed warm-up runs first so the first call's import or cache
@@ -241,22 +245,22 @@ def _series(length: int, seed: int) -> TimeSeries:
     return ts
 
 
-def _pipeline() -> FeaturePipeline:
+def feature_pipeline() -> FeaturePipeline:
     """Build the fixed feature pipeline every throughput point runs."""
     return FeaturePipeline(list(_PIPELINE))  # type: ignore[arg-type]
 
 
-def _feature_matrix(series: TimeSeries) -> FeatureSet:
+def feature_matrix(series: TimeSeries) -> FeatureSet:
     """Build the exogenous feature frame the learned models require.
 
     The same causal pipeline the benchmark uses — proven leakage-safe by the
     feature tests — so the scaling measurements exercise the production code
     path, not a simplified one.
     """
-    return _pipeline().apply(series)
+    return feature_pipeline().apply(series)
 
 
-def _build_backtest_models(specs: Sequence[ModelSpec], horizon: int) -> dict[str, Forecaster]:
+def build_backtest_models(specs: Sequence[ModelSpec], horizon: int) -> dict[str, Forecaster]:
     """Instantiate the backtest model set from catalog specs."""
     models: dict[str, Forecaster] = {}
     for spec in specs:
@@ -281,12 +285,12 @@ def run_scaling(config: ScalingConfig | None = None) -> ScalingResult:
     feature_timings: list[FeatureTiming] = []
     for rows in cfg.feature_lengths:
         series = _series(rows, cfg.seed)
-        pipeline = _pipeline()
+        pipeline = feature_pipeline()
 
         def apply_once(series: TimeSeries = series, pipeline: FeaturePipeline = pipeline) -> None:
             pipeline.apply(series)
 
-        seconds = _time_callable(apply_once, cfg.repeats)
+        seconds = time_callable(apply_once, cfg.repeats)
         feature_timings.append(
             FeatureTiming(rows=rows, ms=seconds * 1000.0, rows_per_second=rows / seconds)
         )
@@ -303,10 +307,10 @@ def run_scaling(config: ScalingConfig | None = None) -> ScalingResult:
     fold_timings: list[FoldTiming] = []
     for step in cfg.backtest_steps:
         series = _series(cfg.backtest_length, cfg.seed)
-        models = _build_backtest_models(
+        models = build_backtest_models(
             [catalog[name] for name in backtest_names], horizon=cfg.backtest_horizon
         )
-        features = _feature_matrix(series)
+        features = feature_matrix(series)
         backtester = WalkForwardBacktester(
             BacktestConfig(
                 initial_train=cfg.backtest_initial_train,
@@ -323,7 +327,7 @@ def run_scaling(config: ScalingConfig | None = None) -> ScalingResult:
         ) -> None:
             backtester.run(series.target_series, models, features=features)
 
-        seconds = _time_callable(run_once, cfg.repeats)
+        seconds = time_callable(run_once, cfg.repeats)
         folds = len(backtester.folds(len(series)))
         fold_timings.append(
             FoldTiming(
@@ -333,7 +337,7 @@ def run_scaling(config: ScalingConfig | None = None) -> ScalingResult:
 
     # --- 3. per-model fit+predict latency ---------------------------------
     series = _series(cfg.latency_length, cfg.seed)
-    latency_features = _feature_matrix(series).frame
+    latency_features = feature_matrix(series).frame
     latencies: list[ModelLatency] = []
     for name, spec in catalog.items():
         if name in _LATENCY_EXCLUDED:
@@ -351,7 +355,7 @@ def run_scaling(config: ScalingConfig | None = None) -> ScalingResult:
             model.fit(series.target_series, features)
             model.predict()
 
-        ms = _time_callable(fit_predict, cfg.repeats) * 1000.0
+        ms = time_callable(fit_predict, cfg.repeats) * 1000.0
         latencies.append(ModelLatency(model=name, ms=ms, available=True))
 
     return ScalingResult(
@@ -416,7 +420,9 @@ def render_markdown(result: ScalingResult) -> str:
         "deterministic synthetic series this library ships — the same data the",
         "[benchmark](assets/benchmark_results.md) scores. The numbers are",
         "wall-clock, not promises: rerun `make performance` on your machine",
-        "and compare on your own terms.",
+        "and compare on your own terms. The same measurements over real",
+        "market closes live in the",
+        "[real-market performance report](assets/market_performance.md).",
         "",
         "## Environment",
         "",
