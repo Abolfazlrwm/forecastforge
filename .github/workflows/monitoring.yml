@@ -62,7 +62,7 @@ jobs:
           python -m pipelines.monitoring_report --out reports/monitoring
 
       - name: Upload the pinned reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: monitoring-reports-${{ github.run_id }}
           path: reports/monitoring/
