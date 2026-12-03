@@ -5,6 +5,57 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-03
+
+Phase 9 — showcase, documentation, and community onboarding — closes with
+this release. No library code changes: the package surface, its tests, and
+its dependencies are exactly 0.14.0's, and the version bump is metadata so
+the release chain can pin the showcase artifacts. Every visitor-facing
+surface now states what shipped instead of what was planned.
+
+### Added
+
+- **Quickstart hero** ("See it in one command"): the README's first screen
+  now shows the deterministic pipeline command and its exact output — the
+  600-row synthetic series, the 348-fold walk-forward backtest, and the
+  metrics table — captured from a real run and pinned as text, so the
+  block cannot drift from what the command prints. The note under the
+  table explains why the naive forecaster's directional score of 0.0 is
+  the metric's documented honest zero rather than a defect, and points to
+  the no-install interactive demo for visitors who would rather watch
+  than install. The demo screencast GIF moved from deep in "What works
+  today" to the hero; the deep section now references it in prose, so the
+  533 KB animation is fetched once per page view instead of twice.
+- **Social preview card** (`docs/assets/social-preview.png`, 1280x640):
+  the branded share image GitHub renders behind repository links — logo,
+  wordmark, the one-line scope statement, and the coverage/ADR chips on
+  the site's indigo gradient. Regenerable with the committed
+  `scripts/social_preview/render.py` (Playwright screenshot of the
+  committed `card.html`, the same headless-browser technique as the demo
+  screencast). Uploading it to GitHub remains a one-time owner-side UI
+  step (Settings → General → Social preview); the REST API does not
+  accept social-preview uploads, so it is documented here rather than
+  automated.
+
+### Changed
+
+- **Repository metadata states the shipped scope.** The GitHub
+  description no longer ends with "experiment tracking, serving, and
+  monitoring are planned" — all three shipped in 0.8.0–0.12.0 — and now
+  names digest-pinned tracking, the model registry, the stateless
+  serving API, and scheduled drift monitoring alongside the offline
+  evaluation scope. Seven topics were added (`mlops`, `fastapi`,
+  `model-serving`, `experiment-tracking`, `model-registry`,
+  `model-monitoring`, `drift-detection`) alongside the original eight,
+  and GitHub Discussions is enabled for questions and ideas — the
+  README's Support and Community section already pointed there.
+- **Roadmap phase 9 marked completed.** The phase row carries the
+  concrete deliverables — quickstart hero, social preview card,
+  discussions, the existing issue/PR templates, and the docs site — and
+  the roadmap paragraph now reads that all nine phases are completed.
+  The "public showcase site remains planned" sentence is replaced by the
+  statement that the public-facing surfaces are the showcase.
+
 ## [0.14.0] - 2026-12-03
 
 The performance story moves from synthetic to real, and the docs site
