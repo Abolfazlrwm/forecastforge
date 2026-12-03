@@ -314,12 +314,22 @@ jobs:
                   time.sleep(2)
           assert status == 200 and health.get("status") == "ok", (status, health)
           print("health ok:", health["status"], health.get("version", ""))
+          assert health["registry"] == {"configured": False}, health["registry"]
 
           status, models = call("GET", "/v1/models")
           assert status == 200
           names = {m["name"] for m in models}
           assert {"naive", "seasonal_naive", "drift"} <= names, names
           print("catalog ok:", sorted(names))
+
+          # Registry-backed serving is opt-in: unconfigured, the surface
+          # answers 503 naming the setting — proven over the socket, too.
+          status, unconfigured = call("GET", "/v1/registry")
+          assert status == 503 and "FORECASTFORGE_SERVING_REGISTRY" in unconfigured, (
+              status,
+              unconfigured,
+          )
+          print("registry surface unconfigured 503 ok")
 
           rows = [
               {
@@ -354,3 +364,162 @@ jobs:
       - name: Stop the API
         if: always()
         run: docker stop serving-smoke || true && docker rm serving-smoke || true
+
+  # The registry-backed surface (ADR 0006) is a deployment configuration
+  # on top of the same image: a second container runs with the registry
+  # env and a named volume, a fixture run store + registry is built
+  # INSIDE the container with the image's own package (so the artifact
+  # format always matches the served version), and the full path —
+  # list, serve by stage, serve after verification — is exercised over
+  # real HTTP, including the refusal of a tampered artifact.
+  serving-image-registry:
+    name: Smoke-test registry-backed serving in the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build --file docker/app/Dockerfile --tag forecastforge-serving:ci .
+
+      - name: Start the configured API
+        run: |
+          docker volume create ff-registry-smoke
+          docker run -d --name serving-registry-smoke -p 8000:8000 \
+            -e FORECASTFORGE_SERVING_REGISTRY=/data/mlregistry \
+            -e FORECASTFORGE_SERVING_RUN_STORE=/data/mlruns \
+            -v ff-registry-smoke:/data \
+            forecastforge-serving:ci
+
+      - name: Smoke-test registry-backed serving over real HTTP
+        run: |
+          docker exec -u root serving-registry-smoke python - <<'FIXTURE'
+          import pandas as pd
+          from forecastforge.models import SeasonalNaive
+          from forecastforge.registry import ModelRegistry, save_model
+          from forecastforge.tracking import RunStore
+
+          store = RunStore("/data/mlruns")
+          run = store.start_run("smoke", params={"model": "seasonal_naive"})
+          index = pd.date_range("2026-01-01", periods=60, freq="D")
+          series = pd.Series([100.0 + i * 0.5 for i in range(60)], index=index)
+          model = SeasonalNaive(season=7, horizon=5).fit(series)
+          staged = "/tmp/staged-model.json"
+          save_model(model, __import__("pathlib").Path(staged))
+          run.log_artifact(__import__("pathlib").Path(staged), name="model.json")
+          run.finish()
+          registry = ModelRegistry("/data/mlregistry")
+          registry.register("smoke-drift", run.run_id, "model.json", store_root=None)
+          registry.promote("smoke-drift", 1, "production")
+          print("fixture ready:", run.run_id)
+          FIXTURE
+
+          python3 - <<'EOF'
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          BASE = "http://localhost:8000"
+
+
+          def call(method, path, payload=None):
+              request = urllib.request.Request(
+                  BASE + path, method=method,
+                  data=json.dumps(payload).encode() if payload is not None else None,
+                  headers={"Content-Type": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=10) as response:
+                      raw = response.read()
+                      if response.headers.get_content_type() == "application/json":
+                          return response.status, json.loads(raw)
+                      return response.status, raw.decode()
+              except urllib.error.HTTPError as error:
+                  raw = error.read().decode()
+                  try:
+                      return error.code, json.loads(raw)
+                  except json.JSONDecodeError:
+                      return error.code, raw
+
+
+          for attempt in range(30):
+              try:
+                  status, health = call("GET", "/v1/health")
+                  break
+              except Exception:
+                  if attempt == 29:
+                      raise SystemExit("API never became healthy")
+                  time.sleep(2)
+          assert status == 200 and health["registry"] == {"configured": True, "models": 1}, (
+              status,
+              health,
+          )
+          print("registry-configured health ok")
+
+          status, listing = call("GET", "/v1/registry")
+          assert status == 200 and len(listing) == 1, (status, listing)
+          model = listing[0]
+          assert model["name"] == "smoke-drift" and model["stages"] == {"production": 1}, model
+          pinned = model["versions"][0]["sha256"]
+          print("registry listing ok:", model["name"], pinned[:12], "...")
+
+          status, served = call("POST", "/v1/registry/smoke-drift/forecast", {})
+          assert status == 200, (status, served)
+          assert served["version"] == 1 and served["stage"] is None, served
+          assert served["sha256"] == pinned, (served["sha256"], pinned)
+          stamps = [row["timestamp"][:10] for row in served["forecast"]]
+          values = [row["value"] for row in served["forecast"]]
+          assert stamps == ["2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05", "2026-03-06"], stamps
+          expected = [100.0 + (53 + k) * 0.5 for k in range(5)]
+          assert all(abs(a - b) < 1e-9 for a, b in zip(values, expected)), (values, expected)
+          print("registry forecast ok:", values)
+
+          status, by_stage = call("POST", "/v1/registry/smoke-drift/forecast", {"stage": "production"})
+          assert status == 200 and by_stage["stage"] == "production", (status, by_stage)
+          print("stage resolution ok")
+
+          status, metrics_text = call("GET", "/metrics")
+          assert status == 200 and "ff_registry_forecasts_total" in metrics_text
+          print("registry metrics ok")
+          EOF
+
+      - name: Refuse a tampered artifact over real HTTP
+        run: |
+          docker exec -u root serving-registry-smoke python - <<'TAMPER'
+          import pathlib
+
+          artifact = next(pathlib.Path("/data/mlruns").glob("*/artifacts/model.json"))
+          original = artifact.read_text(encoding="utf-8")
+          marker = '"season": 7'
+          assert marker in original, "fixture artifact changed shape"
+          artifact.write_text(original.replace(marker, '"season": 9'), encoding="utf-8")
+          print("artifact tampered:", artifact)
+          TAMPER
+
+          python3 - <<'EOF'
+          import json
+          import urllib.error
+          import urllib.request
+
+          request = urllib.request.Request(
+              "http://localhost:8000/v1/registry/smoke-drift/forecast",
+              data=json.dumps({}).encode(),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  raise SystemExit(f"tampered artifact was served with status {response.status}")
+          except urllib.error.HTTPError as error:
+              body = error.read().decode()
+              assert error.code == 500, (error.code, body)
+              assert "drifted" in body and "refused" in body, body
+              print("tampered artifact refused:", body[:100])
+          EOF
+
+      - name: Stop the configured API
+        if: always()
+        run: docker stop serving-registry-smoke || true && docker rm serving-registry-smoke || true && docker volume rm ff-registry-smoke || true

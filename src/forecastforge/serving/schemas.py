@@ -18,14 +18,19 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 __all__ = [
     "ForecastRequest",
     "ForecastResponse",
     "ForecastRow",
+    "HistoryRow",
     "IntervalRow",
     "ModelDescriptor",
+    "RegisteredModelDescriptor",
+    "RegistryForecastRequest",
+    "RegistryForecastResponse",
+    "RegistryVersionDescriptor",
 ]
 
 
@@ -125,6 +130,92 @@ class ModelDescriptor(BaseModel):
     requires_features: bool
     supports_intervals: bool
     default_params: dict[str, Any]
+
+
+class RegistryVersionDescriptor(BaseModel):
+    """One registered version, as the registry routes report it.
+
+    ``sha256`` is the full digest the version pins — the same value a
+    successful forecast response quotes, so a client can check the two
+    agree without touching the registry itself.
+    """
+
+    version: int
+    run_id: str
+    artifact: str
+    sha256: str
+    bytes: int
+    registered_utc: str
+    description: str | None = None
+    tags: dict[str, Any] = Field(default_factory=dict)
+
+
+class RegisteredModelDescriptor(BaseModel):
+    """One registered model, as GET /v1/registry and GET /v1/registry/{name} report it."""
+
+    name: str
+    description: str | None = None
+    tags: dict[str, Any] = Field(default_factory=dict)
+    latest_version: int
+    stages: dict[str, int]
+    versions: list[RegistryVersionDescriptor]
+
+
+class RegistryForecastRequest(BaseModel):
+    """A registry-backed forecast request: model selection, nothing else.
+
+    The request deliberately carries no history and no model overrides:
+    the served forecast is the pinned artifact's own, on the timeline the
+    artifact publishes (ADR 0006). Carrying a history would invite the
+    misreading that the values are computed from it; overriding params
+    would break the digest discipline the serve-time verification pins.
+    Resolution is by ``version`` number or ``stage`` pointer — passing
+    both is rejected — and by the latest version when neither is given.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int | None = Field(
+        default=None,
+        ge=1,
+        description="A specific registered version to serve.",
+    )
+    stage: str | None = Field(
+        default=None,
+        description=(
+            "A stage pointer to resolve ('staging' or 'production'), set by registry promotion."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _require_one_selector(self) -> RegistryForecastRequest:
+        if self.version is not None and self.stage is not None:
+            raise ValueError("pass either version or stage, not both")
+        if self.stage is not None and self.stage not in ("staging", "production"):
+            raise ValueError(f"stage must be 'staging' or 'production', got {self.stage!r}")
+        return self
+
+
+class RegistryForecastResponse(BaseModel):
+    """A registry-backed forecast and its full pointer provenance.
+
+    ``sha256`` is the artifact digest the serve-time verification checked;
+    ``stage`` repeats the pointer a stage-addressed request resolved
+    through. The forecast continues the artifact's own timeline, so the
+    rows are reproducible from the pinned bytes alone.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str
+    version: int
+    run_id: str
+    artifact: str
+    sha256: str
+    stage: str | None = None
+    horizon: int
+    forecast: list[ForecastRow]
+    intervals: list[IntervalRow] | None = None
 
 
 class ForecastResponse(BaseModel):

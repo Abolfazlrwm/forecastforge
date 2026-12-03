@@ -69,7 +69,7 @@ def test_saved_record_carries_the_format_and_state(tmp_path: Path) -> None:
     save_model(original, path)
     record = json.loads(path.read_text(encoding="utf-8"))
     assert record["format"] == "forecastforge-model"
-    assert record["format_version"] == 1
+    assert record["format_version"] == 2
     assert record["model"] == "naive"
     assert record["config"] == {"horizon": 3}
     assert record["state"]["last_value"] == original.predict()[0]
@@ -113,3 +113,83 @@ def test_save_rejects_a_model_without_serialization_support(tmp_path: Path) -> N
     model = ETSForecaster(horizon=3).fit(_series())
     with pytest.raises(TrackingError, match="does not support JSON serialization"):
         save_model(model, tmp_path / "model.json")
+
+
+def test_saved_record_carries_the_forecast_origin(tmp_path: Path) -> None:
+    """Format v2 publishes the timeline registry-backed serving places forecasts on."""
+    series = _series()
+    original = Naive(horizon=4).fit(series)
+    path = tmp_path / "model.json"
+    save_model(original, path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    timeline = record["timeline"]
+    assert timeline["last"] == series.index[-1].isoformat()
+    assert timeline["freq"] == "B"
+    restored = load_model(path)
+    assert restored._timeline_record() == timeline
+
+
+def test_single_row_fit_serializes_without_a_timeline(tmp_path: Path) -> None:
+    """A one-row history has an ambiguous cadence: honest absence, not a guess."""
+    single = pd.Series([1.0], index=pd.DatetimeIndex(["2026-01-01"]))
+    original = Naive(horizon=2).fit(single)
+    path = tmp_path / "model.json"
+    save_model(original, path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    assert "timeline" not in record
+    restored = load_model(path)
+    assert restored._timeline_record() is None
+    np.testing.assert_array_equal(restored.predict(), original.predict())
+
+
+def test_irregular_history_serializes_without_a_timeline(tmp_path: Path) -> None:
+    """No inferable cadence, no timeline block — the serving layer refuses those."""
+    irregular = pd.Series(
+        [1.0, 2.0, 3.0, 4.0],
+        index=pd.DatetimeIndex(["2026-01-01", "2026-01-04", "2026-01-05", "2026-01-09"]),
+    )
+    original = Naive(horizon=2).fit(irregular)
+    path = tmp_path / "model.json"
+    save_model(original, path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    assert "timeline" not in record
+
+
+def test_load_accepts_a_version_1_record_without_a_timeline(tmp_path: Path) -> None:
+    """Backward compatibility: pre-timeline artifacts still load and predict."""
+    original = Naive(horizon=3).fit(_series())
+    modern = tmp_path / "modern.json"
+    save_model(original, modern)
+    record = json.loads(modern.read_text(encoding="utf-8"))
+    record["format_version"] = 1
+    record.pop("timeline")
+    legacy = tmp_path / "legacy.json"
+    legacy.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+
+    restored = load_model(legacy)
+    assert restored._timeline_record() is None
+    np.testing.assert_array_equal(restored.predict(), original.predict())
+
+
+def test_load_rejects_an_unsupported_format_version(tmp_path: Path) -> None:
+    original = Naive(horizon=2).fit(_series())
+    path = tmp_path / "model.json"
+    save_model(original, path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["format_version"] = 999
+    path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(TrackingError, match="unsupported model format version"):
+        load_model(path)
+
+
+def test_a_malformed_timeline_block_is_treated_as_absent(tmp_path: Path) -> None:
+    """A corrupt block must never produce a silently wrong forecast stamp."""
+    original = Naive(horizon=3).fit(_series())
+    path = tmp_path / "model.json"
+    save_model(original, path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["timeline"] = {"last": "not-a-timestamp", "freq": "D"}
+    path.write_text(json.dumps(record), encoding="utf-8")
+    restored = load_model(path)
+    assert restored._timeline_record() is None
+    np.testing.assert_array_equal(restored.predict(), original.predict())

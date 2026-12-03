@@ -10,7 +10,8 @@ model serving and monitoring.
 
 **Implemented across all stages.** The data, feature, model, evaluation,
 serving, monitoring, tracking, and registry stages are built and tested;
-phase 5 is closed.
+phase 5 is closed, and the two boundary extensions are too — registry-backed
+serving (ADR 0006) and webhook alert delivery (ADR 0007) ship with 0.12.0.
 
 | Stage | Package | Status |
 |---|---|---|

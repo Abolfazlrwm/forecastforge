@@ -62,6 +62,8 @@ def test_health_reports_version_and_inventory(client: TestClient) -> None:
     assert body["status"] == "ok"
     assert body["version"] == forecastforge.__version__
     assert "seasonal_naive" in body["models"]
+    # Registry-backed serving (ADR 0006) is opt-in and off by default.
+    assert body["registry"] == {"configured": False}
 
 
 def test_models_lists_the_catalog_with_extra_requirements(client: TestClient) -> None:
@@ -232,7 +234,15 @@ def test_metrics_expose_request_and_forecast_counters(
 def test_openapi_schema_is_self_describing(client: TestClient) -> None:
     """The ADR's transport rationale: the API documents itself."""
     schema = client.get("/openapi.json").json()
-    assert set(schema["paths"]) == {"/v1/forecast", "/v1/models", "/v1/health", "/metrics"}
+    assert set(schema["paths"]) == {
+        "/v1/forecast",
+        "/v1/models",
+        "/v1/health",
+        "/metrics",
+        "/v1/registry",
+        "/v1/registry/{name}",
+        "/v1/registry/{name}/forecast",
+    }
     forecast_schema = schema["paths"]["/v1/forecast"]["post"]
     assert forecast_schema["requestBody"] is not None
     assert "422" in forecast_schema["responses"]

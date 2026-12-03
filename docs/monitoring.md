@@ -75,9 +75,57 @@ reports they guard (`forecastforge.monitoring.alerts.AlertThresholds`):
 - interval-coverage shortfall where intervals are served (default 80%).
 
 `evaluate_alerts(drift=..., performance=..., thresholds=...)` turns
-reports into `Alert` objects in a deterministic order. Alert delivery
-uses the deployment's existing notification path; the library ships the
-rules and the reports, not a pager.
+reports into `Alert` objects in a deterministic order.
+
+### Delivery: the webhook sink
+
+[ADR 0007](adr/0007-route-monitoring-alerts-through-webhooks.md) ships
+the last mile as one generic mechanism:
+`forecastforge.monitoring.routing.WebhookSink` POSTs the alerts' JSON
+to an HTTP endpoint — Slack, Discord, an internal gateway, or any pager
+that accepts a webhook. The payload mirrors the batch report's `alerts`
+block (`monitor`, `subject`, `message`, `value`, `threshold`, in the
+reports' order) plus the package version and a send timestamp; extra
+headers carry the sink's own requirements:
+
+```python
+from forecastforge.monitoring import WebhookSink
+
+sink = WebhookSink(
+    "https://hooks.example.com/forecastforge",
+    headers={"Authorization": "Bearer ..."},  # keep tokens in the deployment's config
+)
+delivery = sink.deliver(alerts)
+delivery.delivered, delivery.status_code, delivery.detail
+```
+
+The contract is deliberately small and honest:
+
+- **Delivery never raises.** The outcome comes back as a
+  `WebhookDelivery` (`delivered`, `status_code`, `attempts`, `detail`,
+  `alert_count`) the caller records, echoes, and pins into the batch
+  summary — a sink that is down is a reported fact, not a crash.
+- **Retries are bounded and short** (two attempts, one-second pause by
+  default): the batch cadence is the real retry loop, and the next run
+  re-evaluates the same thresholds anyway.
+- **An empty alert list POSTs nothing**, so a sink operator sees real
+  breaches only.
+- **Zero new dependencies** — stdlib `urllib`, so the dependency-free
+  core install still runs the whole monitoring stack.
+
+The batch job wires it in directly:
+
+```bash
+python -m pipelines.monitoring_report \
+    --webhook-url "$FORECASTFORGE_MONITORING_WEBHOOK" \
+    --webhook-header "Authorization: Bearer $WEBHOOK_TOKEN"
+```
+
+or set `FORECASTFORGE_MONITORING_WEBHOOK` in the scheduler's
+environment. The delivery outcome lands in `summary.json` (`webhook`:
+url, delivered, status, attempts, detail), and the exit code still
+reflects the alerts, not the delivery — the alert channel and the
+delivery channel stay separable.
 
 ### Calibrating the PSI bound
 
@@ -133,8 +181,10 @@ fails the run before any statistic is computed.
 
 Monitoring runs on a schedule owned by the deployment (cron, an
 orchestrator, or CI). The library provides the evaluation machinery,
-the report formats, and the thresholds — deliberately not a resident
-daemon.
+the report formats, the thresholds, and the delivery mechanism — a
+webhook sink the deployment points anywhere — but deliberately not a
+resident daemon and not vendor integrations: an integration that needs
+a bespoke payload wraps the sink in its own adapter.
 
 ## Rollout status
 
@@ -161,3 +211,9 @@ daemon.
    fails the audit instead of changing the numbers), and cuts the same
    windows the synthetic mode cuts — the data source is the only thing
    that changes.
+6. ✅ Delivery ships: `WebhookSink` routes fired alerts to an HTTP
+   webhook ([ADR 0007](adr/0007-route-monitoring-alerts-through-webhooks.md)),
+   the batch job takes `--webhook-url` / `--webhook-header` (with the
+   `FORECASTFORGE_MONITORING_WEBHOOK` environment fallback), the
+   delivery outcome is pinned into `summary.json`, and the sink is
+   tested against a real local HTTP server (`tests/monitoring/`).
