@@ -19,6 +19,12 @@ Routes:
 * ``GET /v1/health`` — liveness, package version, model inventory.
 * ``GET /metrics`` — Prometheus-format process and request metrics
   (consumed by the monitoring design in ADR 0003).
+* ``GET /v1/registry`` / ``GET /v1/registry/{name}`` — the registered
+  models and their version pointers (ADR 0006, opt-in).
+* ``POST /v1/registry/{name}/forecast`` — serve a registered model's
+  pinned fitted state: the pointer is resolved, the artifact re-hashed
+  against both pins, and the forecast continues the artifact's own
+  timeline.
 """
 
 from __future__ import annotations
@@ -38,14 +44,27 @@ from starlette.status import HTTP_413_CONTENT_TOO_LARGE
 from starlette.types import ASGIApp
 
 from forecastforge import __version__
-from forecastforge.core.errors import DataValidationError, MissingOptionalDependencyError
+from forecastforge.core.errors import (
+    DataValidationError,
+    ForecastForgeError,
+    MissingOptionalDependencyError,
+)
 from forecastforge.models.base import Forecaster
 from forecastforge.models.registry import ModelSpec, model_catalog
 from forecastforge.monitoring.provenance import frame_digest
+from forecastforge.registry import RegisteredModel
 from forecastforge.schemas.time_series import TimeSeries, TimeSeriesMetadata
 from forecastforge.serving import correlation
-from forecastforge.serving.errors import HistoryTooLargeError, UnknownModelError
+from forecastforge.serving.errors import (
+    HistoryTooLargeError,
+    RegistryIntegrityError,
+    RegistryNotConfiguredError,
+    RegistryResolutionError,
+    RegistryUnserveableError,
+    UnknownModelError,
+)
 from forecastforge.serving.metrics import default_registry
+from forecastforge.serving.registry import RegistryService
 from forecastforge.serving.request_log import RequestLogWriter, ServedRequest
 from forecastforge.serving.schemas import (
     ForecastRequest,
@@ -53,6 +72,10 @@ from forecastforge.serving.schemas import (
     ForecastRow,
     IntervalRow,
     ModelDescriptor,
+    RegisteredModelDescriptor,
+    RegistryForecastRequest,
+    RegistryForecastResponse,
+    RegistryVersionDescriptor,
 )
 from forecastforge.serving.settings import ServingSettings
 
@@ -67,6 +90,10 @@ _METRIC_HELP = {
     "ff_process_rss_bytes": "Resident memory of the serving process.",
     "ff_forecasts_total": "Forecasts produced, by model.",
     "ff_forecast_duration_seconds": "Forecast fit+predict duration, by model.",
+    "ff_registry_forecasts_total": "Registry-backed forecasts served, by registered model.",
+    "ff_registry_forecast_duration_seconds": (
+        "Registry-backed serve duration — resolution, verification, and predict — by model."
+    ),
     "ff_build_info": "Package version the server is running.",
 }
 
@@ -82,6 +109,137 @@ _ROUTE_LABELS = {
     "/v1/health": "health",
     "/metrics": "metrics",
 }
+
+
+def _route_label(path: str) -> str:
+    """The bounded route label for a request path.
+
+    Registry routes are collapsed onto one label the same way: their
+    paths carry model names, which would multiply series per model.
+    """
+    known = _ROUTE_LABELS.get(path)
+    if known is not None:
+        return known
+    if path.startswith("/v1/registry"):
+        return "registry"
+    return "other"
+
+
+def _mount_registry_routes(application: FastAPI) -> None:
+    """Mount the ADR 0006 registry surface on the application.
+
+    Split out of :func:`create_app` so the factory stays readable: the
+    registry surface is one coherent feature — a listing, a detail, and
+    a serve route — sharing one descriptor conversion.
+    """
+
+    def registry_service() -> RegistryService:
+        service: RegistryService = application.state.registry_service
+        return service
+
+    def descriptor(source: RegisteredModel) -> RegisteredModelDescriptor:
+        """Convert a registry record view into its response schema."""
+        return RegisteredModelDescriptor(
+            name=source.name,
+            description=source.description,
+            tags=dict(source.tags),
+            latest_version=source.latest_version,
+            stages=dict(source.stages),
+            versions=[
+                RegistryVersionDescriptor(
+                    version=version.version,
+                    run_id=version.run_id,
+                    artifact=version.artifact,
+                    sha256=version.sha256,
+                    bytes=version.bytes,
+                    registered_utc=version.registered_utc,
+                    description=version.description,
+                    tags=dict(version.tags),
+                )
+                for version in source.versions
+            ],
+        )
+
+    @application.get(
+        "/v1/registry",
+        response_model=list[RegisteredModelDescriptor],
+        responses={503: {"description": "Registry-backed serving is not configured"}},
+    )
+    def registry_models() -> list[RegisteredModelDescriptor]:
+        """List the registered models and their version pointers (ADR 0006)."""
+        return [descriptor(model) for model in registry_service().list_models()]
+
+    @application.get(
+        "/v1/registry/{name}",
+        response_model=RegisteredModelDescriptor,
+        responses={
+            404: {"description": "Unknown registered model"},
+            503: {"description": "Registry-backed serving is not configured"},
+        },
+    )
+    def registry_model(name: str) -> RegisteredModelDescriptor:
+        """One registered model's full pointer record."""
+        return descriptor(registry_service().show(name))
+
+    @application.post(
+        "/v1/registry/{name}/forecast",
+        response_model=RegistryForecastResponse,
+        responses={
+            404: {"description": "Unknown model, version, or stage"},
+            422: {"description": "version and stage are both set, or the stage is unknown"},
+            500: {"description": "Serve-time verification refused: drifted or missing artifact"},
+            503: {
+                "description": (
+                    "Registry-backed serving is not configured, or the artifact "
+                    "cannot back a forecast"
+                )
+            },
+        },
+    )
+    def registry_forecast(name: str, request: RegistryForecastRequest) -> RegistryForecastResponse:
+        """Serve a registered model: resolve, verify, restore, predict.
+
+        The response is the pinned artifact's own forecast, continuing
+        the artifact's timeline, quoted with the digest that was served.
+        """
+        service = registry_service()
+        started = time.perf_counter()
+        registration = service.serve(name, version=request.version, stage=request.stage)
+        values = registration.model.predict()
+        stamps = service.forecast_stamps(registration)
+        elapsed = time.perf_counter() - started
+        default_registry.inc(
+            "ff_registry_forecasts_total",
+            help_text=_METRIC_HELP["ff_registry_forecasts_total"],
+            labels={"model": name},
+        )
+        default_registry.observe(
+            "ff_registry_forecast_duration_seconds",
+            help_text=_METRIC_HELP["ff_registry_forecast_duration_seconds"],
+            labels={"model": name},
+            value=elapsed,
+        )
+        intervals: list[IntervalRow] | None = None
+        if type(registration.model).supports_intervals:
+            lower, upper = registration.model.predict_interval()
+            intervals = [
+                IntervalRow(timestamp=stamp, lower=float(low), upper=float(high))
+                for stamp, low, high in zip(stamps, lower, upper, strict=True)
+            ]
+        return RegistryForecastResponse(
+            model=registration.record.model,
+            version=registration.record.version,
+            run_id=registration.record.run_id,
+            artifact=registration.record.artifact,
+            sha256=registration.record.sha256,
+            stage=registration.stage,
+            horizon=registration.model.horizon,
+            forecast=[
+                ForecastRow(timestamp=stamp, value=float(value))
+                for stamp, value in zip(stamps, values, strict=True)
+            ],
+            intervals=intervals,
+        )
 
 
 class _CorrelationMiddleware(BaseHTTPMiddleware):
@@ -111,7 +269,7 @@ class _MetricsMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        route = _ROUTE_LABELS.get(request.url.path, "other")
+        route = _route_label(request.url.path)
         started = time.perf_counter()
         response = await call_next(request)
         duration = time.perf_counter() - started
@@ -261,6 +419,112 @@ def _build_forecaster(request: ForecastRequest, spec: ModelSpec) -> Forecaster:
         raise DataValidationError(f"invalid model_params for '{request.model}': {error}") from error
 
 
+def _mount_error_handlers(application: FastAPI) -> None:
+    """Mount the ADR 0002 + ADR 0006 error mapping on the application.
+
+    The mapping lives in one table the module docstring carries; the
+    handlers implement it row by row.
+    """
+
+    @application.exception_handler(DataValidationError)
+    async def _data_validation_handler(request: Request, exc: DataValidationError) -> Response:
+        return Response(status_code=422, content=str(exc), media_type="text/plain")
+
+    @application.exception_handler(UnknownModelError)
+    async def _unknown_model_handler(request: Request, exc: UnknownModelError) -> Response:
+        return Response(status_code=404, content=str(exc), media_type="text/plain")
+
+    @application.exception_handler(MissingOptionalDependencyError)
+    async def _missing_extra_handler(
+        request: Request, exc: MissingOptionalDependencyError
+    ) -> Response:
+        return Response(status_code=503, content=str(exc), media_type="text/plain")
+
+    @application.exception_handler(HistoryTooLargeError)
+    async def _history_too_large_handler(request: Request, exc: HistoryTooLargeError) -> Response:
+        return Response(
+            status_code=HTTP_413_CONTENT_TOO_LARGE,
+            content=str(exc),
+            media_type="text/plain",
+        )
+
+    @application.exception_handler(RegistryNotConfiguredError)
+    async def _registry_not_configured_handler(
+        request: Request, exc: RegistryNotConfiguredError
+    ) -> Response:
+        return Response(status_code=503, content=str(exc), media_type="text/plain")
+
+    @application.exception_handler(RegistryResolutionError)
+    async def _registry_resolution_handler(
+        request: Request, exc: RegistryResolutionError
+    ) -> Response:
+        return Response(status_code=404, content=str(exc), media_type="text/plain")
+
+    @application.exception_handler(RegistryIntegrityError)
+    async def _registry_integrity_handler(
+        request: Request, exc: RegistryIntegrityError
+    ) -> Response:
+        logger.error("registry-backed serve refused: %s", exc)
+        return Response(status_code=500, content=str(exc), media_type="text/plain")
+
+    @application.exception_handler(RegistryUnserveableError)
+    async def _registry_unserveable_handler(
+        request: Request, exc: RegistryUnserveableError
+    ) -> Response:
+        return Response(status_code=503, content=str(exc), media_type="text/plain")
+
+
+def _mount_observability_routes(application: FastAPI) -> None:
+    """Mount the liveness and metrics routes (ADR 0002 + ADR 0003)."""
+
+    @application.get("/v1/health")
+    def health() -> dict[str, Any]:
+        """Liveness with the package version and the model inventory.
+
+        The registry state rides along so a probe can see whether
+        registry-backed serving is on and how many models it lists; a
+        registry that cannot be read is reported, never raised — the
+        liveness answer stays 200 and the failure shows in the payload.
+        """
+        registry_service: RegistryService = application.state.registry_service
+        registry_state: dict[str, Any] = {"configured": registry_service.configured}
+        if registry_service.configured:
+            try:
+                registry_state["models"] = len(registry_service.list_models())
+            except (ForecastForgeError, OSError) as error:
+                registry_state["models"] = None
+                registry_state["error"] = f"registry root is not readable: {error}"
+        return {
+            "status": "ok",
+            "version": __version__,
+            "models": sorted(model_catalog()),
+            "registry": registry_state,
+        }
+
+    @application.get("/metrics", response_class=PlainTextResponse)
+    def metrics() -> Response:
+        """Prometheus-format metrics; scraped, never pushed (ADR 0003)."""
+        default_registry.set(
+            "ff_process_uptime_seconds",
+            help_text=_METRIC_HELP["ff_process_uptime_seconds"],
+            value=time.monotonic() - _STARTED_AT,
+        )
+        rss = _resident_memory_bytes()
+        if rss is not None:
+            default_registry.set(
+                "ff_process_rss_bytes",
+                help_text=_METRIC_HELP["ff_process_rss_bytes"],
+                value=float(rss),
+            )
+        default_registry.set(
+            "ff_build_info",
+            help_text=_METRIC_HELP["ff_build_info"],
+            labels={"version": __version__},
+            value=1.0,
+        )
+        return Response(content=default_registry.render(), media_type="text/plain; version=0.0.4")
+
+
 def create_app(settings: ServingSettings | None = None) -> FastAPI:
     """Build the serving application.
 
@@ -291,28 +555,15 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
         if resolved.request_log_path is not None
         else None
     )
-
-    @application.exception_handler(DataValidationError)
-    async def _data_validation_handler(request: Request, exc: DataValidationError) -> Response:
-        return Response(status_code=422, content=str(exc), media_type="text/plain")
-
-    @application.exception_handler(UnknownModelError)
-    async def _unknown_model_handler(request: Request, exc: UnknownModelError) -> Response:
-        return Response(status_code=404, content=str(exc), media_type="text/plain")
-
-    @application.exception_handler(MissingOptionalDependencyError)
-    async def _missing_extra_handler(
-        request: Request, exc: MissingOptionalDependencyError
-    ) -> Response:
-        return Response(status_code=503, content=str(exc), media_type="text/plain")
-
-    @application.exception_handler(HistoryTooLargeError)
-    async def _history_too_large_handler(request: Request, exc: HistoryTooLargeError) -> Response:
-        return Response(
-            status_code=HTTP_413_CONTENT_TOO_LARGE,
-            content=str(exc),
-            media_type="text/plain",
-        )
+    # Opt-in registry-backed serving (ADR 0006): None by default, so the
+    # default application serves the catalog only and the registry routes
+    # answer 503 naming the setting to set.
+    application.state.registry_service = RegistryService(
+        resolved.registry_root, store_root=resolved.run_store_root
+    )
+    _mount_registry_routes(application)
+    _mount_error_handlers(application)
+    _mount_observability_routes(application)
 
     @application.post(
         "/v1/forecast",
@@ -400,38 +651,6 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
             )
             for spec in model_catalog().values()
         ]
-
-    @application.get("/v1/health")
-    def health() -> dict[str, Any]:
-        """Liveness with the package version and the model inventory."""
-        return {
-            "status": "ok",
-            "version": __version__,
-            "models": sorted(model_catalog()),
-        }
-
-    @application.get("/metrics", response_class=PlainTextResponse)
-    def metrics() -> Response:
-        """Prometheus-format metrics; scraped, never pushed (ADR 0003)."""
-        default_registry.set(
-            "ff_process_uptime_seconds",
-            help_text=_METRIC_HELP["ff_process_uptime_seconds"],
-            value=time.monotonic() - _STARTED_AT,
-        )
-        rss = _resident_memory_bytes()
-        if rss is not None:
-            default_registry.set(
-                "ff_process_rss_bytes",
-                help_text=_METRIC_HELP["ff_process_rss_bytes"],
-                value=float(rss),
-            )
-        default_registry.set(
-            "ff_build_info",
-            help_text=_METRIC_HELP["ff_build_info"],
-            labels={"version": __version__},
-            value=1.0,
-        )
-        return Response(content=default_registry.render(), media_type="text/plain; version=0.0.4")
 
     return application
 

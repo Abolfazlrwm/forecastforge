@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -41,6 +42,7 @@ from forecastforge.monitoring import (
     AlertThresholds,
     DriftMonitor,
     PerformanceMonitor,
+    WebhookSink,
     evaluate_alerts,
 )
 from forecastforge.monitoring.provenance import frame_digest
@@ -130,6 +132,7 @@ def run_report(
     run_id: str,
     seed: int,
     request_log: Path | None = None,
+    webhook: WebhookSink | None = None,
 ) -> int:
     """Run both monitors, write reports, return the process exit code.
 
@@ -138,6 +141,13 @@ def run_report(
     mode ADR 0003's rollout describes. The windows, monitors,
     thresholds, and report formats are identical in both modes: the
     data source is the only thing that changes.
+
+    With ``webhook`` set, alerts are routed to the sink after the
+    reports are written (ADR 0007): the delivery outcome is echoed,
+    pinned into ``summary.json``, and never raised — a sink that is
+    down must not crash the job that found the alerts. Only non-empty
+    alert lists are delivered: an all-clear run POSTs nothing, so a
+    sink operator sees real breaches only.
     """
     if request_log is not None:
         frame, served_digest = load_served_frame(request_log)
@@ -225,6 +235,22 @@ def run_report(
             {"monitor": a.monitor, "subject": a.subject, "message": a.message} for a in alerts
         ],
     }
+
+    # --- delivery: route the alerts, record the outcome -----------------
+    webhook_block: dict[str, object] | None = None
+    if webhook is not None:
+        delivery = webhook.deliver(alerts)
+        webhook_block = {
+            "url": webhook.url,
+            "delivered": delivery.delivered,
+            "status_code": delivery.status_code,
+            "attempts": delivery.attempts,
+            "detail": delivery.detail,
+            "alert_count": delivery.alert_count,
+        }
+        _echo(delivery.summary_line())
+        summary["webhook"] = webhook_block
+
     (target / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
     _echo(drift_report.to_markdown())
@@ -270,14 +296,63 @@ def main(argv: list[str] | None = None) -> int:
             "monitoring docs describe)."
         ),
     )
+    parser.add_argument(
+        "--webhook-url",
+        default=None,
+        help=(
+            "Route fired alerts to this webhook (ADR 0007); overrides the "
+            "FORECASTFORGE_MONITORING_WEBHOOK environment variable. Without "
+            "either, alerts stay in the report and the exit code."
+        ),
+    )
+    parser.add_argument(
+        "--webhook-header",
+        action="append",
+        default=None,
+        metavar="NAME:VALUE",
+        help=(
+            "Extra header for the webhook sink (repeatable), e.g. "
+            "'Authorization: Bearer ...' — keep the token in the "
+            "deployment's environment, not in a committed command."
+        ),
+    )
     args = parser.parse_args(argv)
     run_id = args.run_id or date.today().isoformat()
+    webhook = _webhook_from_args(args.webhook_url, args.webhook_header)
     return run_report(
         out_dir=args.out,
         run_id=run_id,
         seed=args.seed,
         request_log=args.request_log,
+        webhook=webhook,
     )
+
+
+def _webhook_from_args(url: str | None, headers: list[str] | None) -> WebhookSink | None:
+    """Build the sink from CLI arguments and the environment fallback.
+
+    The environment variable is the deployment's configuration path —
+    a scheduled job reads the URL from its secrets, so no token lands
+    in a committed command line.
+
+    Raises:
+        SystemExit: When a header is not a ``NAME: VALUE`` pair or the
+            URL is not an http(s) URL — misconfiguration fails fast,
+            before any monitor runs.
+    """
+    resolved_url = url or os.environ.get("FORECASTFORGE_MONITORING_WEBHOOK")
+    if resolved_url is None:
+        return None
+    parsed: dict[str, str] = {}
+    for entry in headers or []:
+        name, separator, value = entry.partition(":")
+        if not separator or not name.strip():
+            raise SystemExit(f"--webhook-header expects 'NAME: VALUE', got {entry!r}")
+        parsed[name.strip()] = value.strip()
+    try:
+        return WebhookSink(resolved_url, headers=parsed)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
 
 
 if __name__ == "__main__":

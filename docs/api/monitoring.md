@@ -11,4 +11,8 @@ library ships the machinery, the report formats, and the thresholds —
 deliberately not a resident daemon. See [docs/monitoring.md](../monitoring.md)
 for the monitors, the report formats, and the noise-floor guidance.
 
+Alert delivery (ADR 0007): the webhook sink and its outcome record.
+
+::: forecastforge.monitoring.routing
+
 ::: forecastforge.monitoring

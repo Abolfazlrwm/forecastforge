@@ -105,6 +105,8 @@ nav:
       - ADR 0003, batch-evaluation monitoring: adr/0003-monitor-via-batch-evaluation.md
       - ADR 0004, digest-pinned run tracking: adr/0004-track-runs-as-digest-pinned-directories.md
       - ADR 0005, model registry: adr/0005-register-models-as-pointers-to-runs.md
+      - ADR 0006, registry-backed serving: adr/0006-serve-registered-models-through-the-api.md
+      - ADR 0007, webhook alert routing: adr/0007-route-monitoring-alerts-through-webhooks.md
   - API reference:
       - Overview: api/overview.md
       - Config: api/config.md

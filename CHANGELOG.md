@@ -5,6 +5,88 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-03
+
+The two boundary extensions the engineering report documented close, and
+with them the library's declared MLOps loop is end-to-end: fit → track →
+pin → register → **serve** → monitor → **deliver**. Nothing new to
+install — both features ride the existing `serving` extra and the
+stdlib.
+
+### Added
+
+- Registry-backed serving (ADR 0006): the serving API can now serve a
+  **registered model's pinned fitted state**. Opt-in by configuration
+  (`FORECASTFORGE_SERVING_REGISTRY`, with
+  `FORECASTFORGE_SERVING_RUN_STORE` for a relocated run store); without
+  the configuration the new routes answer HTTP 503 naming the setting.
+  The surface: `GET /v1/registry`, `GET /v1/registry/{name}`, and
+  `POST /v1/registry/{name}/forecast`, served by the new
+  `forecastforge.serving.registry.RegistryService`. The request carries
+  model selection only — a version number, a stage pointer, or the
+  latest — never a history or parameter overrides: the served forecast
+  is the artifact's own.
+- **Serve-time verification.** Every registry-backed serve re-hashes
+  the pointed-to artifact against both the registry pin and the run
+  record's pin — the release-checksum discipline applied per request.
+  A `drifted` or `missing` verdict refuses the serve with HTTP 500
+  naming the verdict and the three digests, so an artifact can never
+  drift between audit and serve. The response quotes the SHA-256 it
+  served from, the run id, the artifact, and the stage it resolved.
+- The model serialization format gains version 2 with a **`timeline`
+  block**: the forecast origin and cadence `fit()` now records on every
+  model, so a registry-backed forecast names the timestamps it
+  continues. Version 1 artifacts still load (backward compatibility is
+  tested); serving one is refused with HTTP 503 and a re-save /
+  re-register message — a response never guesses a cadence. The
+  timeline is derived only from what the digest pins.
+- Four new serving errors with their HTTP mapping:
+  `RegistryNotConfiguredError` (503), `RegistryResolutionError` (404),
+  `RegistryIntegrityError` (500), `RegistryUnserveableError` (503).
+  `/v1/health` now reports the registry state
+  (`{"configured": ..., "models": ...}`), and `/metrics` grows
+  `ff_registry_forecasts_total{model}` and
+  `ff_registry_forecast_duration_seconds{model}` — the latter covering
+  resolution, verification, and predict, the honest per-serve cost.
+- Webhook alert delivery (ADR 0007): `forecastforge.monitoring.routing`
+  ships `WebhookSink` — one generic HTTP sink that POSTs the alerts'
+  JSON (the batch report's own `alerts` shape, plus package version and
+  a send timestamp) anywhere a webhook works. stdlib-only, zero new
+  dependencies. Delivery **never raises**: the outcome comes back as a
+  `WebhookDelivery` (`delivered`, `status_code`, `attempts`, `detail`),
+  retries are bounded (two attempts, one-second pause — the batch
+  cadence is the real retry loop), and an empty alert list POSTs
+  nothing.
+- The monitoring batch job takes `--webhook-url` (overriding the
+  `FORECASTFORGE_MONITORING_WEBHOOK` environment variable) and
+  repeatable `--webhook-header NAME: VALUE`; the delivery outcome is
+  echoed and pinned into `summary.json`, and the exit code still
+  reflects the alerts, not the delivery.
+- Two ADRs record the decisions: 0006 (registry-backed serving) and
+  0007 (webhook alert routing).
+- CI grows a `serving-image-registry` job: a second container runs with
+  the registry env and a named volume, a fixture run store + registry
+  is built inside the container with the image's own package, and the
+  full path — health, listing, serve by stage, digest-pinned forecast,
+  and the refusal of a tampered artifact (HTTP 500) — is proven over
+  real HTTP.
+
+### Changed
+
+- `Forecaster.fit()` records the forecast origin and cadence (the
+  timeline the v2 artifact format publishes); `clone()` deliberately
+  does not carry it.
+- The serving application factory is split into focused mount helpers
+  (`_mount_registry_routes`, `_mount_error_handlers`,
+  `_mount_observability_routes`) — behavior unchanged, OpenAPI now
+  documents the three registry routes.
+- Docs: ADR 0006 and 0007, a "Registry-backed serving" section on the
+  serving page, a "Delivery: the webhook sink" section on the
+  monitoring page, a "Serving a registered model" section on the
+  registry page, the API reference for the two new modules, and the
+  architecture status line — the serving and monitoring boundaries are
+  now closed everywhere they were marked open.
+
 ## [0.11.0] - 2026-12-03
 
 Phase 5 closes. The model registry — the second half the tracking ADR

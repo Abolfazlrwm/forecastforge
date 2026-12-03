@@ -17,6 +17,9 @@ Components:
   and report, scoring with the backtester's own fold layout.
 * :mod:`forecastforge.monitoring.alerts` — thresholds and the alert
   rules the deployment's scheduler applies to the reports.
+* :mod:`forecastforge.monitoring.routing` — the webhook sink that
+  routes fired alerts to an HTTP endpoint (ADR 0007); delivery never
+  raises, the outcome comes back as a reportable record.
 
 Monitoring runs on a schedule owned by the deployment (cron, an
 orchestrator, or CI). The library provides the machinery, the report
@@ -30,6 +33,7 @@ from forecastforge.monitoring.drift import ColumnDrift, DriftMonitor, DriftRepor
 from forecastforge.monitoring.performance import PerformanceMonitor, PerformanceReport
 from forecastforge.monitoring.provenance import frame_digest, window_provenance
 from forecastforge.monitoring.psi import population_stability_index
+from forecastforge.monitoring.routing import WebhookDelivery, WebhookSink
 
 __all__ = [
     "Alert",
@@ -39,6 +43,8 @@ __all__ = [
     "DriftReport",
     "PerformanceMonitor",
     "PerformanceReport",
+    "WebhookDelivery",
+    "WebhookSink",
     "evaluate_alerts",
     "frame_digest",
     "population_stability_index",

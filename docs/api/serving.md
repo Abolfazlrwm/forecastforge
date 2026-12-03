@@ -10,4 +10,11 @@ where the `serving` extra (fastapi, uvicorn) is required. Run the server
 with `uvicorn forecastforge.serving.app:app` — see [docs/serving.md](../serving.md)
 for the API surface, the error mapping, and the operational envelope.
 
+Registry-backed serving (ADR 0006): the pointer resolution, the
+serve-time digest verification, and the pinned-state forecast service.
+
+::: forecastforge.serving.registry
+
+The application, its routes, and the error mapping:
+
 ::: forecastforge.serving.app

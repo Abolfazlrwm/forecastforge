@@ -8,6 +8,13 @@ discipline the rest of the library uses: one UTF-8 JSON file, a
 declared format and version, and a stable serialization so a given
 fitted state hashes to the same SHA-256 on every save.
 
+Format version 2 adds the ``timeline`` block — the forecast origin and
+cadence ``fit()`` recorded — which registry-backed serving reads to
+place a served model's forecast on the calendar. Version 1 records
+(from before the timeline existed) still load: the block is simply
+absent, and the serving layer refuses such an artifact with an explicit
+"re-save and re-register" message instead of guessing a cadence.
+
 The optional estimator-backed models (ETS, ARIMA, LightGBM) do not
 support the JSON round trip; :func:`save_model` refuses them with a
 clear error rather than writing a degraded record.
@@ -19,14 +26,25 @@ import json
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+import pandas as pd
+
 from forecastforge.core.errors import TrackingError
 from forecastforge.models.base import Forecaster
 from forecastforge.models.registry import model_catalog
 
-__all__ = ["MODEL_FORMAT", "MODEL_FORMAT_VERSION", "load_model", "save_model"]
+__all__ = [
+    "MODEL_FORMAT",
+    "MODEL_FORMAT_VERSION",
+    "SUPPORTED_FORMAT_VERSIONS",
+    "load_model",
+    "save_model",
+]
 
 MODEL_FORMAT = "forecastforge-model"
-MODEL_FORMAT_VERSION = 1
+MODEL_FORMAT_VERSION = 2
+#: Versions :func:`load_model` accepts. Version 1 predates the timeline
+#: block and loads without one; version 2 is what :func:`save_model` writes.
+SUPPORTED_FORMAT_VERSIONS = (1, 2)
 
 
 class SerializableForecaster(Protocol):
@@ -80,6 +98,9 @@ def save_model(model: Forecaster, path: Path) -> dict[str, Any]:
         "model": name,
         **serializable.to_dict(),
     }
+    timeline = model._timeline_record()
+    if timeline is not None:
+        record["timeline"] = timeline
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -106,7 +127,7 @@ def load_model(path: Path) -> Forecaster:
         raise TrackingError(f"{path} is not valid JSON: {error.msg}") from error
     if not isinstance(record, dict) or record.get("format") != MODEL_FORMAT:
         raise TrackingError(f"{path} does not carry a {MODEL_FORMAT!r} record")
-    if record.get("format_version") != MODEL_FORMAT_VERSION:
+    if record.get("format_version") not in SUPPORTED_FORMAT_VERSIONS:
         raise TrackingError(f"{path} carries an unsupported model format version")
     name = record.get("model")
     catalog = model_catalog()
@@ -116,8 +137,32 @@ def load_model(path: Path) -> Forecaster:
     if not getattr(builder_class, "supports_serialization", False):
         raise TrackingError(f"model {name!r} does not support JSON restoration")
     try:
-        return builder_class.from_dict({"config": record["config"], "state": record["state"]})
+        model = builder_class.from_dict({"config": record["config"], "state": record["state"]})
     except (KeyError, TypeError, ValueError) as error:
         raise TrackingError(
             f"{path} carries a {name!r} record that cannot be restored: {error}"
         ) from error
+    _restore_timeline(model, record.get("timeline"))
+    return model
+
+
+def _restore_timeline(model: Forecaster, timeline: Any) -> None:  # noqa: ANN401 - JSON-shaped
+    """Attach a saved ``timeline`` block back onto a restored model.
+
+    A version-1 record carries no block, and a block that fails to parse
+    is treated as absent rather than fatal: the fitted state itself is
+    intact, and the serving layer — the only reader that needs the
+    timeline — refuses an artifact without one, so a malformed block can
+    never produce a silently wrong forecast stamp.
+    """
+    if not isinstance(timeline, dict) or "last" not in timeline or "freq" not in timeline:
+        return
+    try:
+        stamp = pd.Timestamp(timeline["last"])
+        offset = pd.tseries.frequencies.to_offset(timeline["freq"])
+    except (TypeError, ValueError):
+        return
+    if stamp is None or offset is None:
+        return
+    model._train_last = stamp
+    model._train_freq = offset

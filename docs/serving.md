@@ -6,8 +6,10 @@
     `src/forecastforge/serving/` per
     [ADR 0002](adr/0002-serve-through-stateless-http.md), behind the
     `serving` extra, with its own container (`docker/app/Dockerfile`), a
-    compose service, and a CI job that exercises the real HTTP surface
-    (see [Rollout status](#rollout-status)).
+    compose service, and a CI job that exercises the real HTTP surface.
+    Registry-backed serving — serving a registered model's pinned fitted
+    state — ships per [ADR 0006](adr/0006-serve-registered-models-through-the-api.md)
+    (see [Registry-backed serving](#registry-backed-serving)).
 
 ## What was built
 
@@ -31,10 +33,13 @@ reports use (`history_sha256`).
 | --- | --- |
 | `POST /v1/forecast` | Validate a history payload, fit the named model, return the `horizon`-step point forecast (and intervals where the model supports them). |
 | `GET /v1/models` | List the model identifiers the server can serve, with which optional extra each requires. |
-| `GET /v1/health` | Liveness with package version and the model inventory. |
+| `GET /v1/health` | Liveness with package version, the model inventory, and the registry state. |
 | `GET /metrics` | Prometheus-format process and request metrics (pull model). |
+| `GET /v1/registry` | List the registered models and their version pointers (ADR 0006; opt-in). |
+| `GET /v1/registry/{name}` | One registered model's full pointer record: versions, digests, stage pointers. |
+| `POST /v1/registry/{name}/forecast` | Serve a registered model's pinned fitted state after re-verifying its digest (ADR 0006; opt-in). |
 | `/docs`, `/openapi.json` | The self-describing schema the FastAPI/pydantic layer produces. |
-| JSONL request log (opt-in) | With `FORECASTFORGE_SERVING_REQUEST_LOG=<path>` set, every served forecast is appended to that file — the data plumbing the monitoring served mode reads. |
+| JSONL request log (opt-in) | With `FORECASTFORGE_SERVING_REQUEST_LOG=<path>` set, every stateless forecast is appended to that file — the data plumbing the monitoring served mode reads. Registry-backed forecasts are auditable through the registry itself and stay out of the log. |
 
 A `POST /v1/forecast` request pins everything that determines the
 answer — the history rows, the model name, the horizon, and the feature
@@ -63,6 +68,70 @@ Models are constructed through the shared model catalog
 benchmarks and the monitoring jobs build models from, so the API serves
 exactly the models the library evaluates.
 
+## Registry-backed serving
+
+[ADR 0006](adr/0006-serve-registered-models-through-the-api.md) closes
+the boundary ADR 0005 documented: a registered model — a digest-pinned
+pointer into the run store — can be served through the API. The surface
+is opt-in:
+
+```bash
+FORECASTFORGE_SERVING_REGISTRY=/srv/forecastforge/mlregistry \
+FORECASTFORGE_SERVING_RUN_STORE=/srv/forecastforge/mlruns \
+    uvicorn forecastforge.serving.app:app
+```
+
+Without the variables the routes answer HTTP 503 naming the setting to
+set; with them, `POST /v1/registry/{name}/forecast` runs a four-step
+path per request: **resolve** the pointer (a version number, a stage
+pointer, or the latest version) → **verify** the pointed-to artifact by
+re-hashing its bytes against both the registry pin and the run record's
+pin → **restore** the fitted state with
+`registry.load_model` → **predict**, returning the model's own forecast
+on the timeline the artifact publishes:
+
+```json
+{
+  "model": "spy-drift",
+  "version": 2,
+  "run_id": "20261202T091500-…",
+  "artifact": "model.json",
+  "sha256": "<64 hex chars — the digest that was verified>",
+  "stage": "production",
+  "horizon": 5,
+  "forecast": [
+    {"timestamp": "2026-12-04T00:00:00Z", "value": 453.9}
+  ]
+}
+```
+
+The design keeps the trust story airtight:
+
+- **The request carries model selection only** — no history, no
+  parameter overrides. The served values are the registered artifact's
+  own; overriding parameters would break the digest discipline the
+  serve-time verification pins, and carrying a history would invite the
+  misreading that the values are computed from it.
+- **Verification runs on every serve, not on a schedule.** A `drifted`
+  or `missing` verdict refuses the serve with HTTP 500 naming the
+  verdict and the three digests — the release-checksum discipline
+  applied per request, so an artifact can never drift between audit
+  and serve.
+- **Timestamps come only from what the digest pins.** The model
+  serialization format (v2) carries a `timeline` block — the forecast
+  origin and cadence `fit()` records. Version 1 artifacts still load,
+  and serving one is refused with HTTP 503 and a "re-save and
+  re-register" message; a response never guesses a cadence.
+- **Metrics and health carry the surface.**
+  `ff_registry_forecasts_total{model}` and
+  `ff_registry_forecast_duration_seconds{model}` (resolution +
+  verification + predict — the honest per-serve cost) join the scrape;
+  `/v1/health` reports `"registry": {"configured": …, "models": …}`.
+
+Register only serialization-capable baselines for serving: the optional
+estimator-backed models (ETS, ARIMA, LightGBM) do not serialize, and a
+registration pointing at one answers HTTP 503 naming the constraint.
+
 ## Validation and error mapping
 
 The request boundary is the same `TimeSeries` contract the CLI
@@ -75,6 +144,11 @@ cadence. The error mapping is mechanical:
 | Unknown model identifier | 404 |
 | Model behind an extra the server does not have installed (`MissingOptionalDependencyError`) | 503, with the extra to install in the message |
 | History longer than the documented maximum | 413, before any fit runs |
+| Registry-backed serving not configured (`RegistryNotConfiguredError`) | 503, naming `FORECASTFORGE_SERVING_REGISTRY` |
+| Unknown registered model, version, or stage (`RegistryResolutionError`) | 404 |
+| Registered artifact failed serve-time verification (`RegistryIntegrityError`) | 500, naming the verdict and the three digests — refused, not retried |
+| Verified artifact cannot back a forecast (`RegistryUnserveableError`) | 503, with the fix named (non-serializable model, or a pre-timeline artifact) |
+| `version` and `stage` both set, or an unknown stage name | 422 |
 
 ## Operational envelope
 
@@ -83,6 +157,12 @@ cadence. The error mapping is mechanical:
   (`FORECASTFORGE_SERVING_MAX_HISTORY_ROWS`,
   `FORECASTFORGE_SERVING_MAX_HORIZON`). Oversize requests fail fast with
   413 rather than inflating a fit.
+- **Registry-backed serving** (ADR 0006): off by default;
+  `FORECASTFORGE_SERVING_REGISTRY` turns the surface on and
+  `FORECASTFORGE_SERVING_RUN_STORE` points verification at a relocated
+  run store. Every serve re-hashes the artifact, so the registry root
+  and the run store must be readable from the server process — the
+  same volumes the batch registry audits read.
 - **Fit cost**: baselines are trivial, ETS/ARIMA modest, LightGBM bounded
   but real. The `/metrics` endpoint's `ff_forecast_duration_seconds`
   summary records the observed per-model fit+predict cost instead of
@@ -144,9 +224,15 @@ than fitted state.
    network-free `TestClient` contract tests in `tests/serving/`.
 2. ✅ The `docker/app/` image builds, boots, and answers real HTTP: CI's
    `serving-image` job runs it, waits for `/v1/health`, posts a real
-   forecast, and checks the 404 mapping over a socket.
+   forecast, and checks the 404 mapping over a socket. The same smoke
+   registers a model into a mounted registry fixture and serves it
+   through `/v1/registry/…/forecast` (ADR 0006's surface, proven over
+   real HTTP, not just TestClient).
 3. ✅ The compose `serving` service (`docker-compose.yml`) exposes the
    API on `localhost:8000` with no volumes and no stored state.
-4. ⏳ Horizontal scaling and a persistent-transport hardening (TLS,
+4. ✅ Registry-backed serving ships per ADR 0006: resolve → verify →
+   restore → serve, with the serve-time digest discipline and the
+   timeline-carrying v2 artifact format.
+5. ⏳ Horizontal scaling and a persistent-transport hardening (TLS,
    rate limits) belong to a real deployment; the stateless contract
    keeps them orthogonal to this code.

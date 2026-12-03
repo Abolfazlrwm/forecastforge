@@ -23,7 +23,8 @@
 > leakage-safe feature engineering framework, a forecaster interface with
 > four baselines and three optional models, a walk-forward backtester, the
 > reproducible synthetic and real-market benchmarks, a stateless HTTP
-> serving API, batch drift/performance monitoring, digest-pinned
+> serving API (with registry-backed serving), batch drift/performance
+> monitoring (with webhook alert delivery), digest-pinned
 > experiment tracking with a model registry, and a ten-command CLI — is
 > feature-complete and heavily tested. The API may still change before 1.0.
 
@@ -506,8 +507,9 @@ The full option reference lives in [docs/cli.md](docs/cli.md) and on the
 [documentation site](https://abolfazlrwm.github.io/forecastforge/cli/).
 
 A public showcase site (phase 9) remains planned; the serving layer,
-its containers, the monitoring schedule, and the model registry shipped
-in v0.8.0–v0.11.0.
+its containers, the monitoring schedule, the model registry,
+registry-backed serving, and webhook alert delivery shipped in
+v0.8.0–v0.12.0.
 
 ## Serving forecasts over HTTP
 

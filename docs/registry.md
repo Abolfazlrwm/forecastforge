@@ -86,12 +86,39 @@ forecastforge registry promote spy-drift 1 --stage production
 prints its own verdict; `registry verify` is scripted-friendly — exit
 `0` only on `verified`.
 
+## Serving a registered model
+
+The boundary's other side is implemented too:
+[ADR 0006](adr/0006-serve-registered-models-through-the-api.md) serves a
+registered model through the API. The deployment sets
+`FORECASTFORGE_SERVING_REGISTRY` (and, for a relocated run store,
+`FORECASTFORGE_SERVING_RUN_STORE`), and:
+
+```bash
+curl -s http://localhost:8000/v1/registry | jq '.[].name'
+curl -s -X POST http://localhost:8000/v1/registry/spy-drift/forecast \
+    -H 'Content-Type: application/json' \
+    -d '{"stage": "production"}'
+```
+
+Every serve re-hashes the pointed-to artifact against both pins —
+the batch `registry verify` discipline applied per request — and the
+response quotes the SHA-256 it served from, so a client can check it
+against `registry show` without touching the server. The served forecast
+continues the artifact's own timeline: the serialization format (v2)
+carries the forecast origin and cadence `fit()` recorded, so the stamps
+are derived only from what the digest pins. See
+[docs/serving.md](serving.md) for the full surface, the error mapping,
+and the refusal cases.
+
 ## Boundary
 
 Like the run store, the registry is deliberately not a service:
 single-process usage is the supported surface, and concurrent writers
 belong to a server deployment outside the ADR boundary. A registered
-model is not a deployed model: the serving API stays stateless
-([ADR 0002](adr/0002-serve-through-stateless-http.md)); a deployment
-that wants registry-backed serving resolves the pointer, deserializes,
-and serves.
+model *is* servable now: the serving API exposes the pointer resolution,
+the serve-time verification, and the pinned-state forecast
+([ADR 0006](adr/0006-serve-registered-models-through-the-api.md)) —
+while the registry itself stays a directory of auditable pointers, and
+the serve reads the run's artifact in place, so nothing is copied and
+the run record remains the single source of truth.

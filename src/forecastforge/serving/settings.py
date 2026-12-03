@@ -34,12 +34,24 @@ class ServingSettings(BaseSettings):
             data plumbing ADR 0003's served-history monitoring reads;
             recording is opt-in and the default records nothing, so
             statelessness stays the default.
+        registry_root: When set, registry-backed serving (ADR 0006) is
+            on: the routes under ``/v1/registry`` resolve registered
+            models against this root, re-hash the pointed-to artifact,
+            and serve the pinned fitted state. ``None`` keeps the
+            surface unconfigured — the routes answer HTTP 503 naming
+            this setting.
+        run_store_root: The run store registry pointers resolve into;
+            ``None`` uses the library default (``mlruns/``). Verification
+            and the artifact path read the same root, so a deployment
+            with a relocated run store sets this once.
 
     Environment override:
         ``FORECASTFORGE_SERVING_MAX_HISTORY_ROWS``,
         ``FORECASTFORGE_SERVING_MAX_HORIZON``,
-        ``FORECASTFORGE_SERVING_REQUEST_ID_HEADER``, and
-        ``FORECASTFORGE_SERVING_REQUEST_LOG``.
+        ``FORECASTFORGE_SERVING_REQUEST_ID_HEADER``,
+        ``FORECASTFORGE_SERVING_REQUEST_LOG``,
+        ``FORECASTFORGE_SERVING_REGISTRY``, and
+        ``FORECASTFORGE_SERVING_RUN_STORE``.
 
     Raises:
         ValueError: If any bound is out of range; the server refuses to
@@ -56,6 +68,8 @@ class ServingSettings(BaseSettings):
     max_horizon: int = 128
     request_id_header: str = "X-Request-ID"
     request_log_path: Path | None = None
+    registry_root: Path | None = None
+    run_store_root: Path | None = None
 
     @model_validator(mode="after")
     def _validate_bounds(self) -> ServingSettings:

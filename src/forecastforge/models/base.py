@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import copy
 from abc import ABC, abstractmethod
-from typing import ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 import numpy as np
 import pandas as pd
@@ -25,7 +25,13 @@ from numpy.typing import NDArray
 
 from forecastforge.core.errors import DataValidationError
 
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from pandas.tseries.offsets import BaseOffset
+
 __all__ = ["Forecaster", "validate_history"]
+
+#: ``infer_freq`` needs at least two stamps to answer anything.
+_MIN_INFER_STAMPS = 2
 
 
 class Forecaster(ABC):
@@ -57,6 +63,12 @@ class Forecaster(ABC):
             raise DataValidationError(f"horizon must be positive, got {horizon}")
         self.horizon = horizon
         self._fitted = False
+        # The forecast origin, recorded by fit(): the timeline a serialized
+        # artifact publishes so a served model can name the stamps its
+        # forecast continues. None until fit(), and None when the history
+        # is a single row (the cadence is ambiguous there).
+        self._train_last: pd.Timestamp | None = None
+        self._train_freq: BaseOffset | None = None
 
     # -- public API -------------------------------------------------------
 
@@ -77,9 +89,53 @@ class Forecaster(ABC):
             DataValidationError: If the history violates the contract.
         """
         validate_history(series, features, requires_features=type(self).requires_features)
+        self._record_timeline(series.index)
         self._fit(series, features)
         self._fitted = True
         return self
+
+    def _timeline_record(self) -> dict[str, Any] | None:
+        """The serialized forecast-origin block, or ``None`` without one.
+
+        The serving layer reads this through
+        :func:`forecastforge.registry.serialization.save_model`: a
+        registry-backed forecast names the timestamps it continues, so a
+        client can place the values without carrying the training data.
+        A single-row history yields ``None`` — the cadence is ambiguous
+        there — and the serving layer refuses such an artifact.
+        """
+        if self._train_last is None or self._train_freq is None:
+            return None
+        return {
+            "last": self._train_last.isoformat(),
+            "freq": str(self._train_freq.freqstr),
+        }
+
+    def _record_timeline(self, index: pd.Index[Any]) -> None:
+        """Capture the forecast origin and cadence from a fit's index.
+
+        ``infer_freq`` needs at least two consecutive stamps and answers
+        ``None`` for irregular indexes; the future-behavior option returns
+        an offset object instead of a string and also silences pandas'
+        migration warning. When the cadence is not inferable the timeline
+        stays ``None`` — honest absence rather than a guessed cadence.
+        """
+        self._train_last = index[-1]
+        self._train_freq = None
+        if len(index) < _MIN_INFER_STAMPS:
+            return
+        stamps = cast("pd.DatetimeIndex", index)  # validate_history checked this
+        try:
+            with pd.option_context("future.infer_freq_returns_offset", True):
+                inferred = pd.infer_freq(stamps)
+        except Exception:  # infer_freq raises on exotic index dtypes
+            inferred = None
+        if inferred is not None:
+            self._train_freq = (
+                cast("BaseOffset", inferred) if hasattr(inferred, "freqstr") else None
+            )
+            if self._train_freq is None:
+                self._train_last = None
 
     def predict(self) -> NDArray[np.float64]:
         """Return the next :attr:`horizon` values.
@@ -121,10 +177,14 @@ class Forecaster(ABC):
         """Return an unfitted copy carrying the same configuration.
 
         The walk-forward backtester needs a fresh model per fold; cloning
-        keeps the caller from having to know how to rebuild each one.
+        keeps the caller from having to know how to rebuild each one. The
+        timeline is deliberately not carried: it belongs to the fitted
+        state, and the clone refits anyway.
         """
         duplicate = copy.deepcopy(self)
         duplicate._fitted = False
+        duplicate._train_last = None
+        duplicate._train_freq = None
         return duplicate
 
     def __repr__(self) -> str:
