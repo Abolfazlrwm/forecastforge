@@ -190,7 +190,16 @@ jobs:
         run: uv sync --locked --extra dev --extra models --extra viz --extra serving
 
       - name: Run the full suite in the locked environment
-        run: uv run --no-sync pytest -q --no-cov -rs
+        run: |
+          set -o pipefail
+          uv run --no-sync pytest -q --no-cov -rs --tb=short 2>&1 | tee /tmp/pytest-locked.log
+          code=$PIPESTATUS
+          if [ "$code" -ne 0 ]; then
+            tail -n 40 /tmp/pytest-locked.log | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit "$code"
 
   # The benchmark is a reporting target, not a test gate, so a broken import or
   # a bad default would otherwise slip through until someone ran it by hand.
@@ -411,12 +420,18 @@ jobs:
           run.log_artifact(__import__("pathlib").Path(staged), name="model.json")
           run.finish()
           registry = ModelRegistry("/data/mlregistry")
-          registry.register("smoke-drift", run.run_id, "model.json", store_root=None)
+          registry.register("smoke-drift", run.run_id, "model.json", store_root=__import__("pathlib").Path("/data/mlruns"))
           registry.promote("smoke-drift", 1, "production")
           print("fixture ready:", run.run_id)
           FIXTURE
 
-          python3 - <<'EOF'
+          python3 - <<'EOF' || {
+            echo "::error::registry smoke script failed"
+            docker logs serving-registry-smoke 2>&1 | tail -n 30 | while IFS= read -r line; do
+              echo "::error::server: $line"
+            done
+            exit 1
+          }
           import json
           import time
           import urllib.error
@@ -499,7 +514,13 @@ jobs:
           print("artifact tampered:", artifact)
           TAMPER
 
-          python3 - <<'EOF'
+          python3 - <<'EOF' || {
+            echo "::error::tamper step failed"
+            docker logs serving-registry-smoke 2>&1 | tail -n 30 | while IFS= read -r line; do
+              echo "::error::server: $line"
+            done
+            exit 1
+          }
           import json
           import urllib.error
           import urllib.request
