@@ -1,6 +1,6 @@
 # ForecastForge engineering report
 
-**Date:** 2026-12-03 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `786a796`, release `0.14.0` (tagged at the same commit — every workflow green on its first attempt) &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
+**Date:** 2026-12-03 &middot; **Scope:** `Abolfazlrwm/forecastforge` at commit `5aa4d7a`, release `0.15.0` (tagged at the same commit — every workflow green on its first attempt) &middot; **Auditor role:** autonomous engineering pass from audit through release, deployment, and QA.
 
 This report is the closing deliverable of a phased engineering pass over the
 repository. Every number below was verified against the live repository, its
@@ -99,6 +99,20 @@ continue the input series' own cadence or the command refuses the file.
 - The README carries twelve badges, including the live PyPI version, the
   supported Python versions, CodeQL status, and a self-hosted coverage
   badge. A brand mark fronts the README header and the site header.
+- Phase 9 closed with the showcase pass: the README's first screen runs
+  the deterministic pipeline and pins its exact output ("See it in one
+  command"), with the demo screencast GIF in the hero and the deep
+  section referencing it in prose so the animation is fetched once per
+  page view; the block's determinism claim is verified, not asserted —
+  the released wheel prints the pinned text byte-for-byte. A branded
+  1280x640 social preview card (`docs/assets/social-preview.png`) is
+  committed with its regenerator (`scripts/social_preview/`, Playwright
+  screenshot of a committed HTML layout). The repository metadata
+  states the shipped scope — description, fifteen topics, Discussions
+  enabled — and the roadmap marks all nine phases completed. Uploading
+  the card to GitHub's Social preview slot is the one remaining
+  owner-side UI step (the REST API does not accept social-preview
+  uploads).
 
 ### Demo
 
@@ -249,13 +263,16 @@ these sizes and would page nightly about once a year on unchanged data.
 | `v0.12.0` | the last two boundary extensions close (ADRs 0006 and 0007): registry-backed serving through the stateless API — serve-time digest verification, the timeline-carrying v2 artifact format, registry metrics and health state — and webhook alert delivery with the batch job's `--webhook-url` wiring |
 | `v0.13.0` | the project becomes easier to see and to price: the performance report (`forecastforge.evaluation.scaling` — pipeline throughput, cost per fold, per-model latency, environment pinned) and the docs site's first interactive page (`forecastforge.evaluation.demo` — a seed-pinned backtest rendered client-side, dependency-free JavaScript, byte-stable regeneration) |
 | `v0.14.0` | the performance story moves from synthetic to real: the same three scaling measurements run over SPY, QQQ, and GLD daily closes with the frames pinned by SHA-256 (`forecastforge.evaluation.market_scaling`, `make performance-market`), and the interactive demo carries an animated walkthrough in the README (`docs/assets/demo_screencast.gif`, captured by the committed `scripts/demo_screencast.py`) |
+| `v0.15.0` | phase 9 closes — the showcase, documentation, and community-onboarding phase: the README's first screen runs the deterministic pipeline and pins its exact output, the demo screencast moves to the hero, a branded 1280x640 social preview card joins the committed assets (regenerable from `scripts/social_preview/`), the GitHub description and topics state the shipped scope, Discussions is enabled, and the roadmap reads all nine phases completed. No library code changes — the package surface, tests, and dependencies are exactly 0.14.0's |
 
-`0.14.0` is live on PyPI; its wheel and sdist SHA-256 digests
-(`56d13be3…`, `42300c0a…`) are byte-identical to the `SHA256SUMS`
-attached to the GitHub Release, and the PyPI page publishes PEP 740
-provenance for both artifacts through Trusted Publisher. The chain has
-now carried `v0.4.0` through `v0.14.0` — thirteen releases — without
-manual intervention.
+`0.15.0` is live on PyPI; its wheel and sdist SHA-256 digests
+(`d7b9d15c…`, `ba453cb0…`) are byte-identical to the `SHA256SUMS`
+attached to the GitHub Release, and the PyPI page publishes the artifacts
+through Trusted Publisher with attestations. The chain has now carried
+`v0.4.0` through `v0.15.0` — fourteen releases — without manual
+intervention. The 0.15.0 release also closed the loop on the hero block's
+determinism claim: the wheel installed into a fresh venv from PyPI prints
+the README's pinned output block byte-for-byte.
 
 The `v0.6.1` release demonstrated a gate working as designed: the
 version bump without a lock refresh made the locked fresh-environment
@@ -309,18 +326,22 @@ demo and performance pages live at their URLs on the same push.
 `0.14.0` kept the pattern: 18 of 18 checks on the release commit
 `786a796`, every workflow green on its first attempt, the docs deploy
 carrying the real-market performance page, its figure, and the demo
-walkthrough GIF live at their URLs on the same push.
+walkthrough GIF live at their URLs on the same push. `0.15.0` kept it
+again at the same size — 18 of 18 checks on the release commit
+`5aa4d7a`, every workflow green on its first attempt — with no library
+code changed, so the release exercises the chain itself, not the
+package.
 
 ## 4. Verification evidence
 
 | Claim | Evidence |
 | --- | --- |
-| CI green | 18 of 18 checks on the release commit `786a796` — CI on both interpreters, the locked leg, the all-extras leg, the serving-image and registry smokes, the extended benchmark smoke (scaling fast mode + demo generator), CodeQL, pip-audit, the Release build, and the PyPI publish — every workflow green on its first attempt |
-| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.14.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and the simple index carries the 0.14.0 wheel with its PEP 740 provenance through Trusted Publisher |
-| Checksum integrity | PyPI digests `56d13be3…` (wheel) and `42300c0a…` (sdist) match the release `SHA256SUMS` exactly — verified on the downloaded assets, not taken from the JSON API alone |
-| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.14.0` wheel was additionally installed from a fresh venv with `[data,models,viz]` and exercised end to end — the market-scaling measurements running through an injected loader over the released code, and the CLI reporting `ForecastForge 0.14.0` |
+| CI green | 18 of 18 checks on the release commit `5aa4d7a` — CI on both interpreters, the locked leg, the all-extras leg, the serving-image and registry smokes, the extended benchmark smoke (scaling fast mode + demo generator), CodeQL, pip-audit, the Release build, and the PyPI publish — every workflow green on its first attempt |
+| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.15.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and the simple index carries the 0.15.0 wheel through Trusted Publisher |
+| Checksum integrity | PyPI digests `d7b9d15c…` (wheel) and `ba453cb0…` (sdist) match the release `SHA256SUMS` exactly — verified against the JSON API and the downloaded `SHA256SUMS` asset |
+| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version` and `info`; the released `0.15.0` wheel was additionally installed into a fresh venv from PyPI and exercised end to end — the CLI printing exactly the README's pinned hero block, byte for byte, and reporting version `0.15.0` |
 | Full-environment behaviour | the all-extras job runs all 724 tests with statsmodels, lightgbm, matplotlib, and fastapi installed |
-| Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green, and the deployed site was fetched after the release to confirm the real-market performance page, its figure, and the demo walkthrough GIF live at their URLs (HTTP 200) |
+| Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green, and the deployed site was fetched after the release to confirm the real-market performance page, its figure, and the ADR pages live at their URLs (HTTP 200) |
 | Benchmark honesty | both published tables report naive as the tie-winner and explain why; the market report additionally pins its data frames by SHA-256 |
 | Coverage badge | `badges/coverage.json` on main, generated from the all-extras leg's coverage XML and rendered by shields.io (96% at this release); the 85% gate sits beneath it |
 | Locked resolution | `uv sync --locked` installs the committed `uv.lock` in a pristine environment and the whole suite runs against it on every push; during `v0.6.1` it caught a version bump made without a re-lock, and `v0.7.0` adopted the fix — the re-lock now ships inside the release commit; at `0.12.0` the leg also revealed it had been silently drifting to the runner's newest interpreter, and now pins Python 3.12 |
@@ -398,10 +419,10 @@ walkthrough GIF live at their URLs on the same push.
 | --- | --- | --- |
 | Engineering & packaging | A− | src layout honoured by the wheel, strict typing, honest annotations |
 | Command-line interface | A− | ten deterministic subcommands on a shared option set |
-| Documentation | A | 39 strict-built pages, live site, first interactive page with byte-stable regeneration and an animated walkthrough, twelve-badge README, brand mark, seven accepted ADRs, shipped-surface serving/monitoring/registry docs |
+| Documentation | A | 39 strict-built pages, live site, first interactive page with byte-stable regeneration and an animated walkthrough in the README hero, pinned-output quickstart, twelve-badge README, brand mark, social preview card with its regenerator, seven accepted ADRs, shipped-surface serving/monitoring/registry docs |
 | Security | A− | CodeQL, scheduled pip-audit, pinned permissions, unprivileged image |
 | Release engineering | A | tag → GitHub Release → PyPI, OIDC, checksums verified |
 | Deployment | A | two real images (CLI and serving API) smoke-tested in CI — the latter over real HTTP, including the registry-backed surface with a tampered-artifact refusal — plus the scheduled monitoring job |
 | Tracking | A | digest-pinned run store (ADR 0004) and model registry (ADR 0005): frozen records, stage pointers, byte-level verification, `runs`/`registry`/`--track` CLI |
 | Quality assurance | A | 724 tests, two interpreters, all-extras and locked legs; coverage gated at 85% and badged |
-| **Overall** | **A** | production-ready for its declared scope — offline evaluation, stateless and registry-backed serving with its deployment path, scheduled batch monitoring over synthetic and served data with webhook delivery, digest-pinned experiment tracking with a model registry, and performance measured (not claimed) on both synthetic and real-market data — the serving and monitoring boundaries are closed |
+| **Overall** | **A** | production-ready for its declared scope — offline evaluation, stateless and registry-backed serving with its deployment path, scheduled batch monitoring over synthetic and served data with webhook delivery, digest-pinned experiment tracking with a model registry, and performance measured (not claimed) on both synthetic and real-market data — the serving and monitoring boundaries are closed, and all nine roadmap phases, including the showcase phase, are completed |
