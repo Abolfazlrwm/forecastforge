@@ -84,6 +84,8 @@ switch the model, scrub the fold slider, watch the error grow with the
 horizon — computed entirely from the library's own code paths, embedded in
 the page with no network and no external JavaScript.
 
+![Animated walkthrough of the interactive demo: scrubbing the fold slider, switching models, and flipping to the per-step error view](assets/demo_screencast.gif)
+
 ![Fold layout of the walk-forward backtest and the MASE of each baseline against naive parity](assets/backtest_overview.png)
 
 The figure is produced by `examples/03_backtesting.py`: fifty expanding
@@ -100,7 +102,9 @@ The benchmark figure spans all seven models across five seeded series; the
 methodology on SPY, QQQ, and GLD daily closes. How fast all of this runs —
 pipeline throughput, backtest cost per fold, per-model latency — is measured,
 not claimed: the [performance report](performance.md) pins the numbers and
-the environment they were taken on.
+the environment they were taken on, and the
+[real-market performance report](assets/market_performance.md) repeats the
+same measurements over those real closes with the frames pinned by SHA-256.
 
 ## What makes it different
 

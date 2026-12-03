@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-03
+
+The performance story moves from synthetic to real, and the docs site
+gains motion. The same three scaling measurements — feature-pipeline
+throughput, backtest cost per fold, and per-model fit+predict latency —
+now run over real market history, and the interactive demo carries an
+animated walkthrough in the README. No dependency changes; the market
+measurements ride the existing `[data]` extra and are network-cached.
+
+### Added
+
+- **Real-market performance** (`forecastforge.evaluation.market_scaling`,
+  `python -m forecastforge.evaluation.market_scaling`,
+  `make performance-market`): the scaling measurements repeated over
+  SPY, QQQ, and GLD daily closes fetched through the optional Yahoo
+  Finance connector. Every measurement pins its data the market
+  benchmark's way — rows, window, fetch date, and the SHA-256 of the
+  exact frame (same digest formula, so one frame carries one digest in
+  both reports) — and unavailable models are listed as not installed
+  rather than dropped. Writes `docs/assets/market_performance.md` and a
+  two-panel figure; the test suite runs network-free through an injected
+  stub loader, and the fold layout is resolved once per run so per-fold
+  costs are comparable across symbols.
+- **Animated walkthrough** of the interactive demo
+  (`docs/assets/demo_screencast.gif`): the README and the landing page
+  now show the demo moving — fold scrub, model switches, the per-step
+  error view — captured by the committed
+  `scripts/demo_screencast.py` driving the page's own controls in a
+  headless browser (Playwright + Pillow, no video encoder), so the GIF is
+  one command to regenerate after a demo-page change.
+
+### Changed
+
+- The scaling module's measurement helpers are public now
+  (`feature_pipeline`, `feature_matrix`, `build_backtest_models`,
+  `time_callable`): the market report reuses them so the synthetic and
+  real-market numbers measure the same code paths, and a reader can see
+  that in the import graph rather than trusting it.
+- The docs nav grows one entry — *Real-market performance* beside the
+  other reports — and the synthetic performance page links it, so the
+  two measurement sets read as one story.
+
 ## [0.13.0] - 2026-12-03
 
 The project becomes easier to *see* and easier to *price*. Two new

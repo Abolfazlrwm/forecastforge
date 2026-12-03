@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lock lock-check lint format typecheck test demo benchmark market-benchmark benchmark-fast performance performance-fast demo-data monitoring-report serve docs-build docs-serve clean run-precommit
+.PHONY: help install lock lock-check lint format typecheck test demo benchmark market-benchmark benchmark-fast performance performance-fast performance-market demo-data monitoring-report serve docs-build docs-serve clean run-precommit
 
 # Pick the interpreter automatically, but honor an explicit override.
 # On Windows the virtualenv lives at .venv/Scripts/python.exe; on POSIX it is
@@ -78,6 +78,9 @@ performance-fast: ## Reduced scaling run for CI smoke checks (small sizes, no pl
 
 demo-data: ## Regenerate the interactive demo snapshot and page (docs/demo.md).
 	$(PYTHON) -m forecastforge.evaluation.demo
+
+performance-market: ## Run the scaling measurements over real market closes (needs [data,models,viz] and network).
+	$(PYTHON) -m forecastforge.evaluation.market_scaling
 
 monitoring-report: ## Run the ADR 0003 batch drift + performance reports (writes reports/monitoring/).
 	$(PYTHON) -m pipelines.monitoring_report --out reports/monitoring
