@@ -451,6 +451,12 @@ and the figure below:
 
 ![Mean and per-fold MASE for each model across five synthetic paths](docs/assets/benchmark_mase.png)
 
+Prefer to *see* a backtest run before installing anything? The
+[interactive demo](https://abolfazlrwm.github.io/forecastforge/demo/) embeds a
+real, seed-pinned walk-forward backtest into the documentation site: switch
+models, scrub through folds, and watch how error grows with the horizon — all
+client-side, no network, no external JavaScript.
+
 **The measured result is that no model beats the naive forecast.** ARIMA scores
 a mean MASE of 1.087 against naive's 1.088, a 0.001 difference on a 0.141
 seed-to-seed spread, which is a tie, not a win. ETS and drift land within
@@ -585,6 +591,8 @@ Day-to-day commands, all defined in the [Makefile](Makefile):
 | `make test` | Run the pytest suite with coverage |
 | `make demo` | Run the end-to-end offline demo through the CLI (writes `data/demo/`) |
 | `make benchmark` | Run the offline model benchmark and refresh `docs/assets/` (needs `[models,viz]`) |
+| `make performance` | Run the scaling measurements and refresh `docs/performance.md` (needs `[viz]`) |
+| `make demo-data` | Regenerate the interactive demo snapshot and page (`docs/demo.md`) |
 | `make docs-build` | Build the documentation site into `site/` (needs `[docs]`) |
 | `make docs-serve` | Serve the documentation site locally at 127.0.0.1:8000 |
 | `make run-precommit` | Run all pre-commit hooks against the whole repo |
@@ -593,7 +601,8 @@ Day-to-day commands, all defined in the [Makefile](Makefile):
 All `make` targets auto-detect the project virtualenv (`.venv/Scripts/python.exe`
 on Windows, `.venv/bin/python` elsewhere) and fall back to `python` otherwise;
 override the interpreter for every target with `PYTHON=...`. `make benchmark-fast`
-runs a reduced benchmark (one seed, short series, no figure) for CI smoke checks.
+and `make performance-fast` run reduced versions of their reports for CI smoke
+checks.
 
 Before opening a pull request, run:
 
