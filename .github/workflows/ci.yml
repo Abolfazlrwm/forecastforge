@@ -185,6 +185,12 @@ jobs:
         # v10 major tag, so `@v10` cannot be resolved by the action loader.
         # Dependabot's github-actions group keeps this ref current.
         uses: astral-sh/setup-uv@v10.4.1
+        with:
+          # Without this, uv picks the runner's newest interpreter (3.14),
+          # outside the supported/tested matrix — and the unraisable-warning
+          # behaviour of 3.14 turns the temp-file GC warning into a failure.
+          # The locked leg verifies the SAME interpreters the matrix tests.
+          python-version: "3.12"
 
       - name: Sync the locked environment (dev, models, viz, serving)
         run: uv sync --locked --extra dev --extra models --extra viz --extra serving
@@ -195,7 +201,7 @@ jobs:
         # (the default "exit code 1" annotation names nothing).
         run: |
           set +e
-          uv run --no-sync pytest -q --no-cov -rs --tb=short > /tmp/pytest-locked.log 2>&1
+          uv run --no-sync pytest -q --no-cov -rA --tb=short > /tmp/pytest-locked.log 2>&1
           code=$?
           tail -n 30 /tmp/pytest-locked.log
           if [ "$code" -ne 0 ]; then
