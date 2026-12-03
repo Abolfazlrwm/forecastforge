@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 __all__ = ["ServingSettings"]
@@ -40,7 +40,7 @@ class ServingSettings(BaseSettings):
             and serve the pinned fitted state. ``None`` keeps the
             surface unconfigured — the routes answer HTTP 503 naming
             this setting.
-        run_store_root: The run store registry pointers resolve into;
+        run_store: The run store registry pointers resolve into;
             ``None`` uses the library default (``mlruns/``). Verification
             and the artifact path read the same root, so a deployment
             with a relocated run store sets this once.
@@ -62,14 +62,27 @@ class ServingSettings(BaseSettings):
         env_prefix="FORECASTFORGE_SERVING_",
         frozen=True,
         extra="ignore",
+        # Init calls keep using the field names; the aliases above decide
+        # the environment variable names.
+        populate_by_name=True,
     )
 
     max_history_rows: int = 100_000
     max_horizon: int = 128
     request_id_header: str = "X-Request-ID"
     request_log_path: Path | None = None
-    registry_root: Path | None = None
-    run_store_root: Path | None = None
+    # The registry fields are aliased explicitly: the documented names in
+    # the ADR and the docs are FORECASTFORGE_SERVING_REGISTRY and
+    # FORECASTFORGE_SERVING_RUN_STORE, not the prefix-plus-field-name
+    # spellings the default would compute (..._REGISTRY_ROOT, ..._RUN_STORE).
+    registry_root: Path | None = Field(
+        default=None,
+        validation_alias=AliasChoices("FORECASTFORGE_SERVING_REGISTRY"),
+    )
+    run_store: Path | None = Field(
+        default=None,
+        validation_alias=AliasChoices("FORECASTFORGE_SERVING_RUN_STORE"),
+    )
 
     @model_validator(mode="after")
     def _validate_bounds(self) -> ServingSettings:

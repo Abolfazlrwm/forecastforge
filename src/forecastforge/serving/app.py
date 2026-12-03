@@ -559,7 +559,7 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
     # default application serves the catalog only and the registry routes
     # answer 503 naming the setting to set.
     application.state.registry_service = RegistryService(
-        resolved.registry_root, store_root=resolved.run_store_root
+        resolved.registry_root, store_root=resolved.run_store
     )
     _mount_registry_routes(application)
     _mount_error_handlers(application)
