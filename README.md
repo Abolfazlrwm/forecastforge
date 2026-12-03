@@ -52,6 +52,34 @@ The release chain is fully automated: an annotated `vX.Y.Z` tag builds the
 distribution, attaches it to the GitHub release, and publishes it to PyPI —
 see [docs/publishing.md](docs/publishing.md).
 
+## See it in one command
+
+Install the package, then run the deterministic demo pipeline — a 600-day
+synthetic SPY-like series, a walk-forward backtest over 348 folds, and the
+metrics table for two baseline forecasters. It runs offline in a few seconds:
+
+```bash
+forecastforge pipeline --seed 3 --length 600 --initial-train 252 --models naive,drift
+```
+
+```text
+series : 600 rows (SPY, seed 3, 2015-01-02 to 2017-04-20)
+folds  : 348 (horizon 1, step 1)
+
+          mae    rmse   smape    mase  directional_accuracy
+naive  1.1284  1.4244  0.7918  0.5214                0.0000
+drift  1.1341  1.4289  0.7971  0.5245               53.4483
+```
+
+Every number is deterministic — the same command prints the same bytes on
+your machine, in CI, and in the container. (The naive forecaster predicts no
+change, so on a price path that almost never stands still its directional
+score of 0.0 is the metric's documented honest zero, not a bug.) No
+installation? The [interactive demo](https://abolfazlrwm.github.io/forecastforge/demo/)
+runs a real seed-pinned backtest in the documentation site itself:
+
+![Animated walkthrough of the interactive demo: scrubbing the fold slider, switching models, and flipping to the per-step error view](docs/assets/demo_screencast.gif)
+
 ## Project Goals
 
 ForecastForge aims to be an open-source, production-grade platform for
@@ -455,11 +483,8 @@ Prefer to *see* a backtest run before installing anything? The
 [interactive demo](https://abolfazlrwm.github.io/forecastforge/demo/) embeds a
 real, seed-pinned walk-forward backtest into the documentation site: switch
 models, scrub through folds, and watch how error grows with the horizon — all
-client-side, no network, no external JavaScript.
-
-![Animated walkthrough of the interactive demo: scrubbing the fold slider, switching models, and flipping to the per-step error view](docs/assets/demo_screencast.gif)
-
-The walkthrough above is captured by
+client-side, no network, no external JavaScript. The animated walkthrough in
+"See it in one command" above is captured by
 [`scripts/demo_screencast.py`](scripts/demo_screencast.py) driving the page's
 own controls in a headless browser — the same clicks a visitor makes.
 
@@ -524,10 +549,11 @@ cadence is rejected rather than forecast against invented dates.
 The full option reference lives in [docs/cli.md](docs/cli.md) and on the
 [documentation site](https://abolfazlrwm.github.io/forecastforge/cli/).
 
-A public showcase site (phase 9) remains planned; the serving layer,
-its containers, the monitoring schedule, the model registry,
-registry-backed serving, and webhook alert delivery shipped in
-v0.8.0–v0.12.0.
+The repository's public-facing surfaces — this README, the documentation
+site, the interactive demo, and the release engineering — are the phase 9
+showcase; the serving layer, its containers, the monitoring schedule, the
+model registry, registry-backed serving, and webhook alert delivery shipped
+in v0.8.0–v0.12.0.
 
 ## Serving forecasts over HTTP
 
@@ -641,12 +667,12 @@ for the extended development guide.
 | 6 | Serving layer / inference API (stateless HTTP, per ADR 0002) | ✅ Completed |
 | 7 | Containerized deployment (CLI + serving images, compose, CI socket smoke, per ADR 0002) | ✅ Completed |
 | 8 | Observability: batch drift/performance monitoring with pinned reports (per ADR 0003); alerting thresholds shipped | ✅ Completed |
-| 9 | Showcase, documentation, and community onboarding | ⏳ Planned |
+| 9 | Showcase, documentation, and community onboarding: quickstart hero with pinned output, social preview card, discussions, templates, docs site | ✅ Completed |
 
 This roadmap will evolve; significant architectural choices will be
 captured as ADRs under [`docs/adr/`](docs/adr/) as they are made.
-**Phases 0–8 are completed (phase 5 closed with the model registry,
-ADR 0005, in v0.11.0); phase 9's showcase work remains.**
+**All nine phases are completed — phase 9 closed with the showcase hero,
+the social preview card, and the repository metadata refresh in v0.15.0.**
 
 ## Contributing
 
