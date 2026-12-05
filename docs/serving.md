@@ -209,6 +209,28 @@ cadence. The error mapping is mechanical:
   Prometheus-format `/metrics` endpoint is consumed by the monitoring
   design in [ADR 0003](adr/0003-monitor-via-batch-evaluation.md).
 
+## Security and deployment
+
+The serving API deliberately does not implement authentication or
+authorization. Every route — forecasts, registry metadata, metrics,
+health, and the interactive API documentation — is unauthenticated.
+Keep the process on a private network or bind it to a trusted local
+interface; for any shared or internet-facing deployment, put an
+authenticated gateway or reverse proxy in front of it and terminate TLS
+there. Apply network access controls, request/time limits, and separate
+access policies for operational routes. The history-size and horizon
+limits bound individual requests; they are not authentication or abuse
+protection.
+
+When `FORECASTFORGE_SERVING_REQUEST_LOG` is enabled, each stateless
+forecast record contains the submitted history rows as well as model
+parameters and provenance. Store the JSONL file with restrictive
+permissions, define retention, and protect backups. The registry and run
+store are filesystem trust boundaries: keep them writable only by the
+deployment operator and protect model artifacts from untrusted changes.
+The registry's digest checks detect artifact drift; they do not replace
+filesystem access controls.
+
 ## Observed latency
 
 `examples/05_serving_latency.py` drives the real request path — payload
