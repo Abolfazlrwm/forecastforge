@@ -66,9 +66,10 @@ limits, stated where the numbers are read rather than in a paper:
   measurable rather than hidden: `diagnose()` reports the calibration-set
   coverage next to the nominal level, and the acceptance-tested suite
   walks fresh origins to check the widths actually cover
-  (`tests/models/test_conformal_model.py`). Block-conformal variants
-  (EnbPI and successors) are the documented next step and fit inside the
-  same calibrator interface.
+  (`tests/models/test_conformal_model.py`). On the deterministic fixture
+  the measured gap is real — split conformal covers about **0.83** of 143
+  fresh origins against a nominal 0.90. Block calibration (below) closes
+  it.
 - **A level needs scores to be attainable.** With `n` calibration scores
   the reachable ceiling is `n/(n+1)`: a level beyond it cannot be
   guaranteed from the sample. By default the calibrator raises rather than
@@ -76,6 +77,54 @@ limits, stated where the numbers are read rather than in a paper:
   (`DataValidationError` naming the ceiling); `strict=False` falls back to
   the largest observed score and records the degradation in
   `diagnose()["degraded"]`.
+
+## When the residuals are dependent: block calibration
+
+The fix for the under-coverage above keeps the split-conformal math — one
+counting argument, no randomness, no mutable state — and changes the
+exchangeable unit instead ([ADR 0009](adr/0009-conformalize-dependent-residuals-with-blocks.md)):
+consecutive folds are grouped into complete blocks of `block` folds, each
+block's score is the *maximum* absolute residual inside it, and the same
+finite-sample quantile runs over the `m` block scores. Blocks of consecutive
+forecasts are the exchangeability claim a mixing series can defend, and
+covering a block maximum covers every residual inside it — the guarantee is
+block-level, and the price is width.
+
+```python
+from forecastforge.models import ConformalForecaster, SeasonalNaive
+
+model = ConformalForecaster(SeasonalNaive(season=7, horizon=7), initial_train=120, step=10, block=3)
+model.fit(series)
+model.calibrator.diagnose()
+# {'level': 0.9, 'alpha': 0.1, 'n_scores': 48, 'block': 3, 'n_blocks': 16,
+#  'quantile_index': 16, 'calibration_coverage': 1.0, 'degraded': False}
+```
+
+The measured effect on the acceptance fixture — same backtest, same 143
+fresh origins, both calibrators from one result — is pinned by a test:
+
+| Calibration | Empirical coverage (nominal 0.90) |
+| --- | --- |
+| split (per-fold units) | ~0.83 |
+| block, `b=3` | ~0.91 |
+
+Three properties worth reading before choosing a `block`:
+
+- **Wider by construction.** A block maximum dominates its members, so the
+  bands grow — on the fixture about 23% wider on average (9% to 54% per
+  step) for the block length that restores coverage. That trade is the
+  point: the width is what buys the coverage back.
+- **The floor bites sooner.** With `m` blocks the attainable ceiling is
+  `m/(m+1)`; 0.95 needs 19 complete block units — 57 calibration folds at
+  `b=3`.
+- **Complete blocks only.** A trailing partial block is dropped, not mixed
+  into the units — a shorter block is not the same kind of unit.
+
+The mode rides every surface the wrapper already has: serialization (the
+record gains `config.block`; 0.17.0 records without the key load as split
+conformal), registry-backed serving with the same
+`interval_level` / `interval_coverage` provenance, and the acceptance test
+that pins both coverage numbers so they cannot regress silently.
 
 ## Using the calibrator directly
 

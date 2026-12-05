@@ -30,22 +30,40 @@ half-widths: step :math:`h` gets the conformal quantile of the step-:math:`h`
 absolute residuals, because the errors of a direct multi-step forecast grow
 with :math:`h` and one pooled width would under-cover long horizons.
 
-Two honest limits, stated where the user reads the numbers rather than in a
+**Blocking for dependent residuals (ADR 0009).** Walk-forward residuals of a
+dependent series are autocorrelated, which violates the letter of the
+exchangeability assumption — the guarantee is approximate in practice, and
+empirically it under-covers (the acceptance test in this repo measured
+0.83 against a nominal 0.90 on the deterministic fixture). The block mode
+restores the guarantee at the level where it can hold: consecutive folds are
+grouped into complete blocks of ``block`` folds, each block's score is the
+*maximum* absolute residual inside it, and the conformal quantile runs over
+the block scores. The exchangeable units are now blocks of consecutive
+forecasts — a far weaker demand on a mixing series than per-residual
+exchangeability — and covering a block score covers every residual inside
+it, so the interval is honest for all ``block`` members of a fresh block.
+The price is width: block half-widths are wider than split half-widths at
+the same level, and the effective sample shrinks to ``n // block`` units,
+so the attainable ceiling is ``m / (m + 1)`` for ``m`` blocks.
+
+Three honest limits, stated where the user reads the numbers rather than in a
 paper:
 
-* **Exchangeability, not independence of time.** Walk-forward residuals of a
-  price series are autocorrelated, which violates the letter of the exchange-
-  ability assumption. The guarantee is therefore approximate in practice; the
-  module reports the calibration-set coverage next to the nominal level so the
-  gap is visible instead of hidden. Block-conformal variants that restore the
-  assumption are a documented future direction (ADR 0008).
-* **Finite-sample floor.** With :math:`n` scores, a level needs
-  :math:`\\lceil (n+1)(1-\\alpha)\\rceil \\le n` to be attainable, which caps
-  the reachable level at :math:`n/(n+1)`. A level beyond the floor cannot be
-  guaranteed from :math:`n` scores; by default the calibrator raises rather
+* **Exchangeability of blocks, not independence of time.** Block residuals
+  of a strongly dependent series still violate the letter of the assumption,
+  but at a scale the mixing condition can defend; the module reports the
+  block count and the calibration-set coverage so the gap stays visible.
+* **Finite-sample floor.** With :math:`m` block scores, a level needs
+  :math:`\\lceil (m+1)(1-\\alpha)\\rceil \\le m` to be attainable, which caps
+  the reachable level at :math:`m/(m+1)`. A level beyond the floor cannot be
+  guaranteed from :math:`m` blocks; by default the calibrator raises rather
   than publish a number its own math does not support. Passing
-  ``strict=False`` falls back to the largest observed score and records the
-  degradation in :meth:`ConformalCalibrator.diagnose`.
+  ``strict=False`` falls back to the largest observed block score and records
+  the degradation in :meth:`ConformalCalibrator.diagnose`.
+* **Complete blocks only.** A trailing partial block is dropped rather than
+  mixed into the exchangeable units: a shorter block is not the same kind of
+  unit, and pretending otherwise would smuggle the per-residual assumption
+  back in through the tail.
 """
 
 from __future__ import annotations
@@ -60,7 +78,11 @@ from numpy.typing import NDArray
 from forecastforge.core.errors import DataValidationError
 from forecastforge.evaluation.backtest import BacktestResult
 
-__all__ = ["ConformalCalibrator", "quantile_index", "validate_level"]
+__all__ = ["MIN_BLOCK_FOLDS", "ConformalCalibrator", "quantile_index", "validate_level"]
+
+#: The shortest block that is a block: one fold per unit is plain split
+#: conformal, which is the default mode, so blocking starts at two.
+MIN_BLOCK_FOLDS: int = 2
 
 
 def quantile_index(n: int, level: float) -> int:
@@ -123,14 +145,35 @@ class ConformalCalibrator:
     stack is trusted. Immutable by convention: the stored scores never change,
     and every level is answered from the same scores.
 
+    Args:
+        scores: Absolute residuals keyed by one-based horizon step, in fold
+            (time) order. Every step needs at least one score, and all steps
+            must carry the same count — a backtest grid is complete by
+            construction, and a ragged one would hide a bug.
+        level: Default coverage level, strictly between 0 and 1.
+        strict: Raise on unattainable levels instead of falling back.
+        block: When set (an integer of at least 2), the exchangeable units
+            are complete blocks of ``block`` consecutive folds and each
+            block's score is the maximum absolute residual inside it
+            (ADR 0009). ``None`` — the default — is plain split conformal:
+            every fold is its own unit and the scores are treated in sorted
+            order.
+
     Attributes:
         level: The default coverage level used by :meth:`bounds` and
             :meth:`summary` when no explicit level is passed.
         scores: Absolute residuals per horizon step; ``scores[h]`` holds the
             :math:`|y_{\\text{true}} - y_{\\text{pred}}|` values of step
-            ``h`` across all folds.
+            ``h`` across all folds — sorted in split mode, in fold order in
+            block mode (the order the blocks read).
         strict: Whether unattainable levels raise (True, the default) or
             fall back to the largest observed score (False).
+        block: The block length, or ``None`` for plain split conformal.
+
+    Raises:
+        DataValidationError: If the score map is empty, ragged, or
+            carries non-finite values, the level is out of range, or
+            ``block`` is not a valid block length for the score counts.
     """
 
     def __init__(
@@ -138,23 +181,29 @@ class ConformalCalibrator:
         scores: Mapping[int, NDArray[np.float64]],
         level: float = 0.9,
         strict: bool = True,
+        *,
+        block: int | None = None,
     ) -> None:
         """Validate and store the calibration scores.
 
-        Args:
-            scores: Absolute residuals keyed by one-based horizon step.
-                Every step needs at least one score, and all steps must
-                carry the same count — a backtest grid is complete by
-                construction, and a ragged one would hide a bug.
-            level: Default coverage level, strictly between 0 and 1.
-            strict: Raise on unattainable levels instead of falling back.
+        In block mode the trailing partial block is dropped: only complete
+        blocks of ``block`` consecutive folds become exchangeable units.
 
         Raises:
             DataValidationError: If the score map is empty, ragged, or
-                carries non-finite values, or the level is out of range.
+                carries non-finite values, the level is out of range, or
+                ``block`` leaves fewer than one complete block per step.
         """
         self.level = validate_level(level)
         self.strict = strict
+        if block is not None and (
+            not isinstance(block, int) or isinstance(block, bool) or block < MIN_BLOCK_FOLDS
+        ):
+            raise DataValidationError(
+                f"block must be an integer of at least {MIN_BLOCK_FOLDS} consecutive folds, "
+                f"got {block!r}"
+            )
+        self.block = block
         if not scores:
             raise DataValidationError("scores must contain at least one horizon step")
         counts = {int(step): len(np.asarray(v)) for step, v in scores.items()}
@@ -167,12 +216,25 @@ class ConformalCalibrator:
             raise DataValidationError("every horizon step needs at least one score")
         self.scores: dict[int, NDArray[np.float64]] = {}
         for step, values in scores.items():
-            arr = np.sort(np.asarray(values, dtype="float64"))
+            arr = np.asarray(values, dtype="float64")
             if not np.isfinite(arr).all():
                 raise DataValidationError(
                     f"calibration scores for step {step} contain non-finite values"
                 )
-            self.scores[int(step)] = arr
+            self.scores[int(step)] = np.sort(arr) if block is None else arr
+        if block is not None:
+            if self._n < block:
+                raise DataValidationError(
+                    f"block calibration needs at least {block} complete folds, got {self._n}"
+                )
+            self._m = self._n // block
+            self._block_scores: dict[int, NDArray[np.float64]] = {
+                step: np.sort(arr[: self._m * block].reshape(self._m, block).max(axis=1))
+                for step, arr in self.scores.items()
+            }
+        else:
+            self._m = self._n
+            self._block_scores = {}
 
     @classmethod
     def from_backtest(
@@ -181,6 +243,8 @@ class ConformalCalibrator:
         model: str,
         level: float = 0.9,
         strict: bool = True,
+        *,
+        block: int | None = None,
     ) -> ConformalCalibrator:
         """Calibrate from a walk-forward backtest result.
 
@@ -190,6 +254,9 @@ class ConformalCalibrator:
             model: The model name to calibrate; must be present in the result.
             level: Default coverage level, strictly between 0 and 1.
             strict: Raise on unattainable levels instead of falling back.
+            block: Block length for block calibration (ADR 0009); ``None`` is
+                plain split conformal. The residuals are read in fold order,
+                which is the order the blocks group.
 
         Returns:
             A calibrator with one score set per horizon step in the result.
@@ -207,12 +274,12 @@ class ConformalCalibrator:
         scores: dict[int, NDArray[np.float64]] = {}
         for raw_step in sorted(subset["horizon"].unique()):
             step = int(raw_step)  # numpy integer from the tidy frame -> plain int
-            group = subset[subset["horizon"] == raw_step]
+            group = subset[subset["horizon"] == raw_step].sort_values("fold")
             scores[step] = np.abs(
                 group["y_true"].to_numpy(dtype="float64")
                 - group["y_pred"].to_numpy(dtype="float64")
             )
-        return cls(scores, level=level, strict=strict)
+        return cls(scores, level=level, strict=strict, block=block)
 
     # -- core queries ------------------------------------------------------
 
@@ -222,32 +289,49 @@ class ConformalCalibrator:
         return self._n
 
     @property
+    def n_blocks(self) -> int | None:
+        """Number of complete block units, or ``None`` in split mode."""
+        return None if self.block is None else self._m
+
+    @property
     def steps(self) -> tuple[int, ...]:
         """Horizon steps covered, in ascending order."""
         return tuple(sorted(self.scores))
 
-    def _resolved(self, n: int, level: float) -> tuple[float, int, bool]:
+    def _resolved(self, m: int, level: float) -> tuple[float, int, bool]:
         """Resolve a requested level to (score, position, degraded).
+
+        The caller passes the effective unit count: ``n`` scores in split
+        mode, ``m`` block maxima in block mode. The math is identical —
+        only the unit changes.
 
         Raises:
             DataValidationError: In strict mode when ``level`` exceeds the
-                sample's attainable ceiling ``n / (n + 1)``.
+                sample's attainable ceiling ``m / (m + 1)``.
         """
-        k = quantile_index(n, level)
-        if k > n:
+        k = quantile_index(m, level)
+        if k > m:
             if self.strict:
-                ceiling = n / (n + 1)
-                raise DataValidationError(
-                    f"level {level} is not attainable from {n} calibration "
-                    f"scores: the finite-sample ceiling is {ceiling:.6f} "
-                    f"(n / (n + 1)). Add more folds or pass strict=False to "
-                    f"fall back to the largest observed score"
+                ceiling = m / (m + 1)
+                unit = (
+                    f"{m} calibration blocks"
+                    if self.block is not None
+                    else f"{m} calibration scores"
                 )
-            return float(n), n, True
+                raise DataValidationError(
+                    f"level {level} is not attainable from {unit}: the finite-sample "
+                    f"ceiling is {ceiling:.6f} (m / (m + 1)). Add more folds or pass "
+                    "strict=False to fall back to the largest observed score"
+                )
+            return float(m), m, True
         return float(k), k, False
 
     def half_width(self, step: int, level: float | None = None) -> float:
         """Conformal half-width for one horizon step.
+
+        In block mode the quantile runs over the block maxima: the
+        ``k``-th smallest block score, whose coverage statement is about a
+        fresh block of :attr:`block` consecutive folds (ADR 0009).
 
         Args:
             step: One-based horizon step; must be covered by the calibrator.
@@ -255,8 +339,9 @@ class ConformalCalibrator:
                 calibrator's stored level.
 
         Returns:
-            The non-negative half-width: the ``k``-th smallest absolute
-            residual at that step.
+            The non-negative half-width: the ``k``-th smallest score at that
+            step — of the folded residuals in split mode, of the block
+            maxima in block mode.
 
         Raises:
             DataValidationError: If the step is unknown, or the level is
@@ -266,8 +351,9 @@ class ConformalCalibrator:
             known = ", ".join(str(s) for s in self.steps)
             raise DataValidationError(f"step {step} is not calibrated; calibrated steps: {known}")
         chosen_level = self.level if level is None else validate_level(level)
-        score, _k, _degraded = self._resolved(self._n, chosen_level)
-        return float(self.scores[int(step)][int(score) - 1])
+        score, _k, _degraded = self._resolved(self._m, chosen_level)
+        source = self._block_scores if self.block is not None else self.scores
+        return float(source[int(step)][int(score) - 1])
 
     def bounds(
         self,
@@ -312,19 +398,21 @@ class ConformalCalibrator:
 
         Returns:
             A frame with columns ``step`` (1-based), ``n_folds``,
-            ``half_width``, and ``level``.
+            ``n_blocks`` (``None`` in split mode), ``half_width``, and
+            ``level``.
         """
         chosen_level = self.level if level is None else validate_level(level)
         rows = [
             {
                 "step": step,
                 "n_folds": self._n,
+                "n_blocks": self.n_blocks,
                 "half_width": self.half_width(step, chosen_level),
                 "level": chosen_level,
             }
             for step in self.steps
         ]
-        return pd.DataFrame(rows, columns=["step", "n_folds", "half_width", "level"])
+        return pd.DataFrame(rows, columns=["step", "n_folds", "n_blocks", "half_width", "level"])
 
     def diagnose(self, level: float | None = None) -> dict[str, object]:
         """The numbers a reader needs to judge the interval.
@@ -332,10 +420,11 @@ class ConformalCalibrator:
         Returns the nominal level, the finite-sample quantile position, the
         calibration-set coverage the position implies, and whether the
         level had to be degraded. The calibration-set coverage is the
-        fraction of calibration scores inside the interval; with the
-        corrected quantile position it is ``k / n``, which sits at or above
-        the nominal level by construction. It is a sanity check of the
-        arithmetic, not a substitute for a held-out evaluation — an
+        fraction of calibration units inside the interval — folds in split
+        mode, complete blocks in block mode — and with the corrected
+        quantile position it is ``k / n`` (or ``k / m``), which sits at or
+        above the nominal level by construction. It is a sanity check of
+        the arithmetic, not a substitute for a held-out evaluation — an
         autocorrelated series can still cover a fresh origin less often
         than the calibration set suggests.
 
@@ -344,28 +433,35 @@ class ConformalCalibrator:
                 stored level.
 
         Returns:
-            A dict with ``level``, ``alpha``, ``n_scores``,
-            ``quantile_index``, ``calibration_coverage``, and ``degraded``
-            (with ``degradation_note`` when degraded).
+            A dict with ``level``, ``alpha``, ``n_scores``, ``block``,
+            ``n_blocks`` (``None`` in split mode), ``quantile_index``,
+            ``calibration_coverage``, and ``degraded`` (with a
+            ``degradation_note`` when degraded).
 
         Raises:
             DataValidationError: If the level is unattainable in strict mode.
         """
         chosen_level = self.level if level is None else validate_level(level)
-        score, k, degraded = self._resolved(self._n, chosen_level)
+        score, k, degraded = self._resolved(self._m, chosen_level)
         report: dict[str, object] = {
             "level": chosen_level,
             "alpha": round(1.0 - chosen_level, 12),
             "n_scores": self._n,
+            "block": self.block,
+            "n_blocks": self.n_blocks,
             "quantile_index": k,
-            "calibration_coverage": score / self._n,
+            "calibration_coverage": score / self._m,
             "degraded": degraded,
         }
         if degraded:
+            unit_note = (
+                "the largest observed block score"
+                if self.block is not None
+                else "the largest observed score"
+            )
             report["degradation_note"] = (
                 f"level {chosen_level} exceeds the attainable ceiling "
-                f"{self._n / (self._n + 1):.6f}; the interval falls back to "
-                f"the largest observed score and no longer guarantees the "
-                f"nominal coverage"
+                f"{self._m / (self._m + 1):.6f}; the interval falls back to "
+                f"{unit_note} and no longer guarantees the nominal coverage"
             )
         return report

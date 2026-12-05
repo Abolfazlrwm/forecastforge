@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-05
+
+The exchangeability caveat ADR 0008 stated gets its fix: block calibration.
+Consecutive calibration folds are grouped into complete blocks, each block
+is scored by its maximum absolute residual, and the same finite-sample
+conformal quantile runs over the block scores — the exchangeable unit
+becomes a block of consecutive forecasts, which a strongly mixing series
+can actually defend. On the acceptance fixture, split conformal measures
+about 0.83 empirical coverage against a nominal 0.90; block calibration at
+`b=3` measures about 0.91 on the same origins, at roughly 23% wider bands.
+One counting argument, no randomness, no mutable state — and the whole
+0.17.0 surface (serialization, registry-backed serving with interval
+provenance) carries it unchanged.
+
+### Added
+
+- **Block calibration**
+  ([ADR 0009](docs/adr/0009-conformalize-dependent-residuals-with-blocks.md)):
+  `ConformalCalibrator` (constructor and `from_backtest`) takes `block` —
+  an integer of at least two; `None` keeps plain split conformal exactly
+  as 0.16.0 shipped it. Block mode stores the residuals in fold order
+  (the order the blocks read), drops a trailing partial block rather than
+  mix a shorter unit into the exchangeable set, exposes `block` and
+  `n_blocks`, and resolves the attainability guard at the `m/(m+1)`
+  ceiling of `m` blocks — the strict error names blocks, and the lenient
+  degradation note names the largest observed block score. `diagnose()`
+  gains `block` and `n_blocks` with coverage `k / m`; `summary()` gains an
+  `n_blocks` column.
+- **The wrapper's `block` parameter** (`forecastforge.models.conformal`):
+  `ConformalForecaster(..., block=b)` calibrates on block units and
+  validates the block length at construction. Serialization carries it in
+  `config.block`; a 0.17.0 record without the key loads as split
+  conformal, and a block record's fold-ordered scores rebuild identical
+  block maxima on restore — digest-stable and registry-pinnable.
+- **An acceptance test that pins the fix**: one backtest result, two
+  calibrators, the same 143 fresh origins — split measures in [0.78,
+  0.88], block measures in [0.88, 0.99] and strictly above split, so the
+  numbers the docs quote cannot regress silently.
+
+### Changed
+
+- `summary()` returns an `n_blocks` column (`None` in split mode) and
+  `diagnose()` includes `block` / `n_blocks` — additive shape changes.
+- Docs: [intervals.md](docs/intervals.md) gains the block-calibration
+  section with the measured coverage table and the width trade;
+  [ADR 0009](docs/adr/0009-conformalize-dependent-residuals-with-blocks.md)
+  records the decision and the rejected alternatives (EnbPI bootstrap
+  aggregation, adaptive conformal inference); ADR 0008's status points to
+  it.
+
 ## [0.17.0] - 2026-12-05
 
 ADR 0008's recorded follow-up ships: the conformal wrapper serializes, so a
@@ -1019,7 +1069,8 @@ community health files.
 - The Makefile and pre-commit config hardcoded a `python3.12` interpreter;
   both now detect the virtualenv interpreter and fall back to `python`.
 
-[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.14.0...v0.15.0

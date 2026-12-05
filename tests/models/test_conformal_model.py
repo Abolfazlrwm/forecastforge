@@ -28,6 +28,8 @@ import pytest
 from numpy.typing import NDArray
 
 from forecastforge.core.errors import DataValidationError, TrackingError
+from forecastforge.evaluation.backtest import BacktestConfig, WalkForwardBacktester
+from forecastforge.evaluation.conformal import ConformalCalibrator
 from forecastforge.models import ConformalForecaster, Drift, Naive, SeasonalNaive
 from forecastforge.models.base import Forecaster
 from forecastforge.registry import load_model, save_model
@@ -236,6 +238,53 @@ def test_ninety_percent_interval_covers_later_origins(
     assert 0.78 <= rate <= 0.99, f"empirical coverage {rate:.3f} outside the band"
 
 
+def test_block_calibration_recovers_the_nominal_coverage(
+    synthetic_close: pd.Series,
+) -> None:
+    """The substance of block calibration (ADR 0009): same fixture, same
+    143 fresh origins, two calibrators built from one backtest result.
+
+    The fixture's residuals are autocorrelated, and per-residual
+    exchangeability under-covers: split conformal measures about 0.83
+    against a nominal 0.90. Grouping consecutive folds into blocks of
+    three and taking each block's maximum residual widens the bands — and
+    the measured coverage moves above the nominal level, which is the
+    entire point. Deterministic fixture, deterministic rates; the bands
+    pin the documented behavior, not a hope.
+    """
+    series = synthetic_close
+    result = WalkForwardBacktester(BacktestConfig(horizon=7, initial_train=120, step=7)).run(
+        series.iloc[:450], {"seasonal_naive": SeasonalNaive(season=7, horizon=7)}
+    )
+    split = ConformalCalibrator.from_backtest(result, "seasonal_naive", level=0.9)
+    block = ConformalCalibrator.from_backtest(result, "seasonal_naive", level=0.9, block=3)
+    assert split.n_blocks is None
+    assert block.n_blocks == 15
+
+    def coverage(calibrator: object) -> float:
+        widths = np.array([calibrator.half_width(s) for s in calibrator.steps])
+        covered = 0
+        total = 0
+        for t in range(450, 593):
+            forecast = SeasonalNaive(season=7, horizon=7).fit(series.iloc[:t]).predict()
+            actual = series.iloc[t : t + 7].to_numpy()
+            inside = (actual >= forecast - widths) & (actual <= forecast + widths)
+            covered += int(inside.sum())
+            total += 7
+        return covered / total
+
+    split_rate = coverage(split)
+    block_rate = coverage(block)
+    # Block half-widths dominate on this fixture: wider bands, better cover.
+    assert all(block.half_width(s) >= split.half_width(s) for s in split.steps), (
+        "block half-widths must not shrink below the split ones"
+    )
+    # The measured gap the exchangeability caveat admits, and its fix.
+    assert 0.78 <= split_rate <= 0.88, f"split coverage {split_rate:.3f} outside the band"
+    assert 0.88 <= block_rate <= 0.99, f"block coverage {block_rate:.3f} outside the band"
+    assert block_rate > split_rate, "block calibration must beat split on this fixture"
+
+
 # -- serialization: the record the registry pins -----------------------------
 
 
@@ -334,3 +383,78 @@ def test_from_dict_rejects_an_incomplete_score_map(
     record["state"]["scores"].pop("7")
     with pytest.raises(TrackingError, match="cover horizon steps"):
         ConformalForecaster.from_dict({"config": record["config"], "state": record["state"]})
+
+
+# -- block calibration through the wrapper (ADR 0009) -------------------------
+
+
+def test_block_wrapper_fits_and_reports_its_units(synthetic_close: pd.Series) -> None:
+    # 68 folds (step=7) -> blocks of three leave 22 complete units, and
+    # level 0.9 needs k = ceil(23 * 0.9) = 21, attainable.
+    model = ConformalForecaster(Naive(horizon=7), initial_train=120, step=7, block=3)
+    model.fit(synthetic_close)
+    assert model.calibrator.block == 3
+    assert model.calibrator.n_blocks == 22
+    assert model.calibrator.n_folds == 68
+    lower, upper = model.predict_interval()
+    assert np.isfinite(lower).all()
+    assert np.isfinite(upper).all()
+
+
+def test_block_wrapper_rejects_invalid_block_lengths() -> None:
+    with pytest.raises(DataValidationError, match="at least 2 consecutive folds"):
+        ConformalForecaster(Naive(horizon=7), block=1)
+
+
+def test_block_wrapper_repr_names_the_block() -> None:
+    text = repr(ConformalForecaster(Naive(horizon=7), block=4))
+    assert "block=4" in text
+
+
+def test_block_wrapper_round_trips_through_the_registry(
+    synthetic_close: pd.Series, tmp_path: Path
+) -> None:
+    """The fold-ordered scores rebuild the same block maxima on restore."""
+    original = ConformalForecaster(Naive(horizon=7), initial_train=120, step=7, block=3)
+    original.fit(synthetic_close)
+    path = tmp_path / "block-conformal.json"
+    record = save_model(original, path)
+    assert record["config"]["block"] == 3
+
+    restored = load_model(path)
+    assert isinstance(restored, ConformalForecaster)
+    assert restored.calibrator.block == 3
+    assert restored.calibrator.n_blocks == original.calibrator.n_blocks
+    np.testing.assert_array_equal(restored.predict(), original.predict())
+    np.testing.assert_array_equal(restored.predict_interval()[0], original.predict_interval()[0])
+    np.testing.assert_array_equal(restored.predict_interval()[1], original.predict_interval()[1])
+    assert restored.calibrator.diagnose() == original.calibrator.diagnose()
+
+
+def test_a_pre_block_record_still_loads_as_split_conformal(
+    saved_wrapper: tuple[ConformalForecaster, Path], tmp_path: Path
+) -> None:
+    """Backward compatibility in both directions.
+
+    A 0.17.0 record carries no block key at all; a 0.18.0 split record
+    carries ``block: null``. Both must restore as plain split conformal.
+    """
+    _original, path = saved_wrapper
+    record = json.loads(path.read_text(encoding="utf-8"))
+    assert record["config"]["block"] is None  # this release's split record
+    restored = load_model(path)
+    assert isinstance(restored, ConformalForecaster)
+    assert restored.calibrator.block is None
+    assert restored.calibrator.n_blocks is None
+    np.testing.assert_array_equal(restored.predict_interval()[0], _original.predict_interval()[0])
+
+    legacy = json.loads(path.read_text(encoding="utf-8"))
+    legacy["config"].pop("block")  # exactly what 0.17.0 wrote
+    legacy_path = tmp_path / "legacy.json"
+    legacy_path.write_text(json.dumps(legacy, indent=2) + "\n", encoding="utf-8")
+    from_legacy = load_model(legacy_path)
+    assert isinstance(from_legacy, ConformalForecaster)
+    assert from_legacy.calibrator.block is None
+    np.testing.assert_array_equal(
+        from_legacy.predict_interval()[0], _original.predict_interval()[0]
+    )

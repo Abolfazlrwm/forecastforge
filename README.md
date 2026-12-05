@@ -545,17 +545,22 @@ model.calibrator.diagnose()
 
 The coverage guarantee is distribution-free and finite-sample, with the
 honest limit stated up front: it assumes exchangeable residuals, and
-autocorrelated series bend that, so the calibrator reports its
-calibration-set coverage next to the nominal level instead of hiding the
-gap. A level the sample cannot guarantee (the ceiling is `n/(n+1)`) raises
-by default rather than publish a false number. Since 0.17.0 the fitted
+autocorrelated series bend that — measured on the acceptance fixture,
+split conformal covers about 0.83 of 143 fresh origins against a nominal
+0.90. Since 0.18.0 there is a fix inside the same interface: `block=b`
+calibrates on complete blocks of consecutive folds scored by their maximum
+residual, which measures about 0.91 on the same origins at roughly 23%
+wider bands. A level the sample cannot guarantee (the ceiling is
+`n/(n+1)` — `m/(m+1)` for blocks) raises by default rather than publish a
+false number. Since 0.17.0 the fitted
 wrapper also serializes — pinned, registered, and served like any baseline,
 with a registered conformal model answering its intervals over the
 registry-backed API, the coverage level and calibration coverage quoted in
 the response. The math, the caveats, and
 the acceptance-tested coverage walkthrough are in
-[docs/intervals.md](docs/intervals.md); the design decision is
-[ADR 0008](docs/adr/0008-conformalize-with-walk-forward-residuals.md).
+[docs/intervals.md](docs/intervals.md); the design decisions are
+[ADR 0008](docs/adr/0008-conformalize-with-walk-forward-residuals.md) and
+[ADR 0009](docs/adr/0009-conformalize-dependent-residuals-with-blocks.md).
 
 ### Command line
 

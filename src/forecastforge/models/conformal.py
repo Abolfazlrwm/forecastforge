@@ -55,9 +55,13 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
-from forecastforge.core.errors import TrackingError
+from forecastforge.core.errors import DataValidationError, TrackingError
 from forecastforge.evaluation.backtest import BacktestConfig, WalkForwardBacktester
-from forecastforge.evaluation.conformal import ConformalCalibrator, validate_level
+from forecastforge.evaluation.conformal import (
+    MIN_BLOCK_FOLDS,
+    ConformalCalibrator,
+    validate_level,
+)
 from forecastforge.models.base import Forecaster
 from forecastforge.models.registry import model_catalog
 
@@ -88,6 +92,12 @@ class ConformalForecaster(Forecaster):
         strict: Whether an unattainable level raises (True) or falls back
             to the largest observed score (False). See
             :class:`~forecastforge.evaluation.conformal.ConformalCalibrator`.
+        block: Block length for block calibration on dependent residuals
+            (ADR 0009): complete blocks of ``block`` consecutive folds
+            become the exchangeable units, each scored by its maximum
+            residual — wider bands, and a coverage guarantee that holds at
+            the block level where per-residual exchangeability does not.
+            ``None`` (the default) is plain split conformal.
 
     Attributes:
         supports_intervals: Always True — this is the class's reason to be.
@@ -126,10 +136,21 @@ class ConformalForecaster(Forecaster):
         window: int | None = None,
         seasonal_period: int = 1,
         strict: bool = True,
+        block: int | None = None,
     ) -> None:
         super().__init__(horizon=model.horizon)
         self._level = validate_level(level)
         self._strict = strict
+        # Fail fast on an invalid block length; the calibrator re-validates
+        # at fit time against the fold count it actually sees.
+        if block is not None and (
+            not isinstance(block, int) or isinstance(block, bool) or block < MIN_BLOCK_FOLDS
+        ):
+            raise DataValidationError(
+                f"block must be an integer of at least {MIN_BLOCK_FOLDS} consecutive "
+                f"folds, got {block!r}"
+            )
+        self._block = block
         # Clone through the base-class contract: the wrapper never assumes a
         # concrete constructor, only that cloning yields an unfitted twin.
         self._inner = model.clone()
@@ -171,7 +192,11 @@ class ConformalForecaster(Forecaster):
             series, {self._inner.name: self._inner.clone()}, features=features
         )
         self._calibrator = ConformalCalibrator.from_backtest(
-            result, self._inner.name, level=self._level, strict=self._strict
+            result,
+            self._inner.name,
+            level=self._level,
+            strict=self._strict,
+            block=self._block,
         )
         self._inner.fit(series, features)
 
@@ -232,6 +257,7 @@ class ConformalForecaster(Forecaster):
                 "window": self._calibration_config.window,
                 "seasonal_period": self._calibration_config.seasonal_period,
                 "strict": self._strict,
+                "block": self._block,
             },
             "state": {
                 "inner": {
@@ -326,13 +352,21 @@ class ConformalForecaster(Forecaster):
             window=None if config["window"] is None else int(config["window"]),
             seasonal_period=int(config["seasonal_period"]),
             strict=bool(config["strict"]),
+            # Records written before block calibration carried no key; the
+            # absence is the plain split-conformal configuration.
+            block=None if config.get("block") is None else int(config["block"]),
         )
         # The constructor cloned the inner into an unfitted twin; the record's
         # fitted inner replaces it, and the rebuilt calibrator completes the
-        # fitted state the clone must not carry.
+        # fitted state the clone must not carry. In block mode the stored
+        # scores are fold-ordered residuals, and the block maxima are
+        # re-derived from them exactly as at fit time.
         model._inner = inner
         model._calibrator = ConformalCalibrator(
-            scores, level=float(config["level"]), strict=bool(config["strict"])
+            scores,
+            level=float(config["level"]),
+            strict=bool(config["strict"]),
+            block=model._block,
         )
         model._fitted = True
         return model
@@ -364,8 +398,9 @@ class ConformalForecaster(Forecaster):
 
     def __repr__(self) -> str:
         """Name the wrapped model and the calibration configuration."""
+        block = f", block={self._block}" if self._block is not None else ""
         return (
             f"{type(self).__name__}({self._inner!r}, level={self._level}, "
             f"initial_train={self._calibration_config.initial_train}, "
-            f"step={self._calibration_config.step})"
+            f"step={self._calibration_config.step}{block})"
         )

@@ -112,6 +112,7 @@ nav:
       - ADR 0006, registry-backed serving: adr/0006-serve-registered-models-through-the-api.md
       - ADR 0007, webhook alert routing: adr/0007-route-monitoring-alerts-through-webhooks.md
       - ADR 0008, conformal intervals: adr/0008-conformalize-with-walk-forward-residuals.md
+      - ADR 0009, block calibration: adr/0009-conformalize-dependent-residuals-with-blocks.md
   - API reference:
       - Overview: api/overview.md
       - Config: api/config.md

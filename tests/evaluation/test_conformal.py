@@ -217,9 +217,10 @@ def test_summary_frame_has_one_row_per_step() -> None:
         {1: np.array(_step_scores(1)), 2: np.array(_step_scores(2))}, level=0.8
     )
     frame = calibrator.summary()
-    assert list(frame.columns) == ["step", "n_folds", "half_width", "level"]
+    assert list(frame.columns) == ["step", "n_folds", "n_blocks", "half_width", "level"]
     assert frame["step"].tolist() == [1, 2]
     assert (frame["n_folds"] == 10).all()
+    assert (frame["n_blocks"].isna()).all()  # split mode: no block units
     assert (frame["level"] == 0.8).all()
     # n=10 at 0.8 -> k=9 -> step h's 9th smallest score: the 9th of
     # [h, 2h, ..., 10h] is 9h.
@@ -272,3 +273,124 @@ def test_from_backtest_strict_guarde_answers_level_0_9(synthetic_close: pd.Serie
     assert calibrator.diagnose()["degraded"] is False
     with pytest.raises(DataValidationError, match="not attainable from 16"):
         calibrator.half_width(1, 0.95)  # ceil(17 * 0.95) = 17 > 16
+
+
+# -- block mode: dependent residuals as block units (ADR 0009) ---------------
+
+
+def _ordered_scores(step: int) -> list[float]:
+    """Ten ordered absolute residuals: step, 2*step, ..., 10*step.
+
+    The order is the fold order the blocks read; the ascending values make
+    every hand-computed block maximum a literal.
+    """
+    return [float(i + 1) * step for i in range(10)]
+
+
+def test_block_mode_groups_consecutive_folds_into_block_maxima() -> None:
+    calibrator = ConformalCalibrator({1: np.array(_ordered_scores(1))}, level=0.8, block=2)
+    assert calibrator.block == 2
+    assert calibrator.n_blocks == 5
+    assert calibrator.n_folds == 10
+    # The stored scores stay in fold order — the order the blocks read.
+    np.testing.assert_array_equal(calibrator.scores[1], np.arange(1.0, 11.0))
+    # Blocks of two consecutive folds: [1,2],[3,4],[5,6],[7,8],[9,10]
+    # -> maxima [2,4,6,8,10]; level 0.8 -> k = ceil(6 * 0.8) = 5 -> 10.
+    assert calibrator.half_width(1) == 10.0
+
+
+def test_block_half_width_at_a_lower_level_is_hand_computed() -> None:
+    calibrator = ConformalCalibrator({1: np.array(_ordered_scores(1))}, level=0.5, block=2)
+    # m=5 block maxima [2,4,6,8,10]; level 0.5 -> k = ceil(6 * 0.5) = 3 -> 6.
+    assert calibrator.half_width(1) == 6.0
+
+
+def test_block_mode_keeps_the_trailing_partial_block_out() -> None:
+    calibrator = ConformalCalibrator(
+        {1: np.array([float(i + 1) for i in range(11)])}, level=0.8, block=2
+    )
+    # 11 scores, blocks of two: five complete blocks, the lone [11] dropped.
+    assert calibrator.n_folds == 11
+    assert calibrator.n_blocks == 5
+    assert calibrator.half_width(1) == 10.0
+
+
+def test_block_mode_rejects_a_block_larger_than_the_sample() -> None:
+    with pytest.raises(DataValidationError, match="at least 12 complete folds, got 10"):
+        ConformalCalibrator({1: np.array(_ordered_scores(1))}, level=0.9, block=12)
+
+
+@pytest.mark.parametrize("bad_block", [1, 0, -3, 1.5, "3", True])
+def test_block_mode_rejects_invalid_block_lengths(bad_block: object) -> None:
+    with pytest.raises(DataValidationError, match="at least 2 consecutive folds"):
+        ConformalCalibrator({1: np.array(_ordered_scores(1))}, block=bad_block)
+
+
+def test_block_ceiling_guard_names_the_blocks() -> None:
+    calibrator = ConformalCalibrator({1: np.array(_ordered_scores(1))}, level=0.9, block=2)
+    # m=5 blocks: the ceiling is 5/6 = 0.833, so 0.9 is unattainable in
+    # strict mode and the message names blocks, not scores.
+    with pytest.raises(DataValidationError, match="not attainable from 5 calibration blocks"):
+        calibrator.half_width(1)
+
+
+def test_block_lenient_mode_falls_back_to_the_largest_block() -> None:
+    calibrator = ConformalCalibrator(
+        {1: np.array(_ordered_scores(1))}, level=0.9, strict=False, block=2
+    )
+    assert calibrator.half_width(1) == 10.0
+    report = calibrator.diagnose()
+    assert report["degraded"] is True
+    assert "largest observed block score" in report["degradation_note"]
+
+
+def test_block_diagnose_reports_the_block_facts() -> None:
+    calibrator = ConformalCalibrator(
+        {1: np.array(_ordered_scores(1)), 2: np.array(_ordered_scores(2))},
+        level=0.8,
+        block=2,
+    )
+    report = calibrator.diagnose()
+    assert report["n_scores"] == 10
+    assert report["block"] == 2
+    assert report["n_blocks"] == 5
+    assert report["quantile_index"] == 5  # ceil(6 * 0.8)
+    assert report["calibration_coverage"] == pytest.approx(5 / 5)
+
+
+def test_block_summary_carries_the_block_column() -> None:
+    calibrator = ConformalCalibrator({1: np.array(_ordered_scores(1))}, level=0.8, block=2)
+    frame = calibrator.summary()
+    assert (frame["n_blocks"] == 5).all()
+    assert (frame["half_width"] == 10.0).all()
+
+
+def test_from_backtest_block_reads_folds_in_time_order(
+    synthetic_close: pd.Series,
+) -> None:
+    """The blocks group consecutive folds, verified against the frame."""
+    result = WalkForwardBacktester(BacktestConfig(horizon=3, initial_train=120, step=30)).run(
+        synthetic_close, {"naive": Naive(horizon=3)}
+    )
+    # 16 folds, blocks of two -> m=8 units; level 0.8 needs
+    # k = ceil(9 * 0.8) = 8, exactly attainable.
+    calibrator = ConformalCalibrator.from_backtest(result, "naive", level=0.8, block=2)
+    assert calibrator.block == 2
+    assert calibrator.n_folds == 16
+    assert calibrator.n_blocks == 8
+
+    # Hand computation straight from the frame: fold-ordered step-1
+    # residuals, blocks of two consecutive folds, per-block maxima, and
+    # k = 8 -> the largest block maximum.
+    subset = result.predictions[result.predictions["model"] == "naive"]
+    step_one = subset[subset["horizon"] == 1].sort_values("fold")
+    residuals = np.abs(
+        step_one["y_true"].to_numpy(dtype="float64") - step_one["y_pred"].to_numpy(dtype="float64")
+    )
+    maxima = residuals.reshape(8, 2).max(axis=1)
+    assert calibrator.half_width(1) == pytest.approx(maxima.max())
+    # And the split-mode answer comes from a different position of the
+    # same residual set — the block quantile is never below the split
+    # quantile here (the block maximum dominates its members).
+    split = ConformalCalibrator.from_backtest(result, "naive", level=0.8)
+    assert split.half_width(1) <= calibrator.half_width(1)

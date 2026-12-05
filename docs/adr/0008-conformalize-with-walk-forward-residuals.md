@@ -9,6 +9,10 @@ serialization recorded below as "rejected for now" shipped — the fitted
 state (the inner model's record plus the calibration scores) round-trips
 through the registry serialization, and a registered wrapper serves its
 intervals with the level and calibration coverage quoted in the response.
+The exchangeability caveat this ADR states is addressed in
+[ADR 0009](0009-conformalize-dependent-residuals-with-blocks.md) (v0.18.0):
+block calibration changes the exchangeable unit to complete blocks of
+consecutive folds.
 
 ## Context
 
@@ -85,7 +89,11 @@ exchangeability (EnbPI, adaptive conformal inference). Wrapper serialization
 was also recorded here as unproven; it shipped in v0.17.0 — the fitted state
 is the score arrays, JSON-shaping them proved to be exactly the mechanical
 step predicted, and the registry-backed serve now delivers the intervals
-with their provenance.
+with their provenance. The block-conformal direction shipped in v0.18.0 as
+block calibration ([ADR 0009](0009-conformalize-dependent-residuals-with-blocks.md))
+in a form that keeps the counting argument, the determinism, and the pinned-
+artifact discipline: EnbPI's resampling budget and adaptive conformal's
+mutable level remain rejected for the reasons recorded there.
 
 ## Consequences
 

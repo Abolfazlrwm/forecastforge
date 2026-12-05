@@ -308,12 +308,20 @@ def test_route_labels_stay_bounded(fixture: RegistryFixture) -> None:
 class ConformalFixture:
     """A run store plus registry with one registered conformal artifact."""
 
-    def __init__(self, store_root: Path, registry_root: Path, series: pd.Series) -> None:
+    def __init__(
+        self,
+        store_root: Path,
+        registry_root: Path,
+        series: pd.Series,
+        *,
+        block: int | None = None,
+        name: str = "conformal-demo",
+    ) -> None:
         self.store_root = store_root
         self.registry_root = registry_root
         self.run_store = RunStore(store_root)
         self.registry = ModelRegistry(registry_root)
-        model = ConformalForecaster(Naive(horizon=5), initial_train=30, step=1)
+        model = ConformalForecaster(Naive(horizon=5), initial_train=30, step=1, block=block)
         model.fit(series)
         self.diagnose = model.calibrator.diagnose()
         run = self.run_store.start_run("conformal", params={"model": "conformal"})
@@ -321,9 +329,7 @@ class ConformalFixture:
         save_model(model, staged)
         run.log_artifact(staged, name="model.json")
         run.finish()
-        self.registry.register(
-            "conformal-demo", run.run_id, "model.json", store_root=self.store_root
-        )
+        self.registry.register(name, run.run_id, "model.json", store_root=self.store_root)
         self.artifact_path = self.store_root / run.run_id / "artifacts" / "model.json"
 
 
@@ -398,3 +404,36 @@ def test_a_point_forecast_artifact_serves_no_interval_provenance(
     assert body["intervals"] is None
     assert body["interval_level"] is None
     assert body["interval_coverage"] is None
+
+
+def test_a_registered_block_conformal_model_serves_its_intervals(
+    tmp_path: Path, series: pd.Series
+) -> None:
+    """Block calibration rides the same serve path (ADR 0009).
+
+    26 folds, blocks of two -> 13 units; level 0.9 needs
+    k = ceil(14 * 0.9) = 13, exactly attainable, so the calibration
+    coverage the response quotes is 13 / 13.
+    """
+    fixture = ConformalFixture(
+        tmp_path / "mlruns",
+        tmp_path / "mlregistry",
+        series,
+        block=2,
+        name="conformal-block",
+    )
+    client = TestClient(
+        create_app(
+            ServingSettings(registry_root=fixture.registry_root, run_store=fixture.store_root)
+        )
+    )
+    response = client.post("/v1/registry/conformal-block/forecast", json={})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["intervals"] is not None
+    assert len(body["intervals"]) == 5
+    assert body["interval_level"] == pytest.approx(fixture.diagnose["level"])
+    assert body["interval_coverage"] == pytest.approx(fixture.diagnose["calibration_coverage"])
+    assert fixture.diagnose["block"] == 2
+    assert fixture.diagnose["n_blocks"] == 13
+    assert fixture.diagnose["calibration_coverage"] == pytest.approx(1.0)
