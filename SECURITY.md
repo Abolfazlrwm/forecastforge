@@ -51,14 +51,33 @@ Please include, where applicable:
 
 ### Scope
 
-Because ForecastForge does not yet implement a serving API or any
-network service of its own, the current attack surface is limited
-primarily to the repository's tooling and CI configuration (e.g.
-supply-chain concerns in dependencies or GitHub Actions workflows),
-plus the optional Yahoo Finance connector for anyone using the `[data]`
-extra against live market data. Reports concerning dependencies, build
-configuration, or CI/CD security are welcome and in scope. This section
-will be expanded as functionality (model serving, experiment tracking,
-etc.) is implemented.
+ForecastForge now ships an optional FastAPI/uvicorn HTTP serving API,
+including stateless forecasts and opt-in registry-backed serving, plus
+container images and monitoring integrations. The API currently has **no
+built-in authentication or authorization**: treat every route (including
+`/v1/registry`, `/metrics`, and the interactive API docs) as publicly
+reachable unless your deployment prevents it. Do not expose the service
+directly to untrusted networks. Put it behind an authenticated gateway or
+reverse proxy, terminate TLS there, apply request/time limits, and restrict
+access to operational endpoints.
+
+The serving API can optionally write complete submitted time-series
+histories to a JSONL request log
+(`FORECASTFORGE_SERVING_REQUEST_LOG`); those records may contain sensitive
+business data and need access controls, retention limits, and protected
+backups. Registry roots and run stores contain model artifacts and
+provenance metadata and should be treated as trusted, operator-managed
+filesystem inputs. Do not let untrusted users write to those locations.
+
+The optional `[data]` extra includes a Yahoo Finance connector that makes
+outbound requests to a third-party market-data provider. The project also
+ships Docker build/release workflows, dependency automation, and OIDC-based
+PyPI publishing, so supply-chain concerns in dependencies, GitHub Actions,
+container images, and release configuration are in scope.
+
+Please include the affected route or component, deployment configuration,
+version/commit, and a minimal reproduction where possible. Reports about
+authentication boundaries, data exposure, artifact integrity, dependency
+supply chain, and CI/CD security are welcome.
 
 Thank you for helping keep ForecastForge and its users safe.
