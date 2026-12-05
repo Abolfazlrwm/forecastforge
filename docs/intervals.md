@@ -135,9 +135,9 @@ fitted state — with two additions:
 ```python
 from forecastforge.registry import load_model, save_model
 
-save_model(model, "spy-conformal.json")   # one UTF-8 JSON file, digest-stable
+save_model(model, "spy-conformal.json")  # one UTF-8 JSON file, digest-stable
 restored = load_model("spy-conformal.json")
-restored.predict_interval()               # the same bounds, from the same scores
+restored.predict_interval()  # the same bounds, from the same scores
 ```
 
 Two refusals keep the record honest. A wrapper around a model that does not
