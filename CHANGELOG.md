@@ -5,6 +5,71 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-05
+
+Coverage alone cannot rank two interval forecasts — a lazy 90% band and a
+sharp 90% band can both cover at 90%, and the lazy one hides behind the same
+number. `0.19.0` closes that gap with the three proper scoring rules the
+probabilistic-forecasting literature treats as standard, aimed squarely at
+the conformal surface `0.16.0`–`0.18.0` built: a band now has to earn its
+score, not just its coverage. Each rule is a pure, array-in/array-out
+function with its convention stated in the docstring (every one of these
+has at least two incompatible forms in the wild), and each is tested
+against hand-computed literal values — including the CRPS closed forms for
+the degenerate and uniform predictive distributions.
+
+### Added
+
+- **Proper scoring rules** (`forecastforge.evaluation.scoring`, re-exported
+  from `forecastforge.evaluation`):
+  - `pinball_loss(y_true, y_quantile, tau)` — the proper rule for a single
+    quantile forecast and the M4/M5 quantile-track metric, with the
+    documented `rho_tau(u) = u * (tau - 1{u < 0})` convention. At
+    `tau = 0.9` an under-prediction costs nine times an over-prediction of
+    the same size, which is exactly the asymmetry a 0.9-quantile promises.
+  - `interval_score(y_true, lower, upper, level)` — the interval score of
+    Gneiting & Raftery (2007), the functional much of the applied
+    literature calls the Winkler score. A calibrated band scores its mean
+    width; every miss pays `2 / alpha` times its distance beyond the edge
+    (twenty per unit at level 0.9). Returns an `IntervalScore` bundle with
+    the mean score, realized coverage, mean width, `level`, `alpha`, and
+    the sample count, plus `as_dict()`.
+  - `crps_from_quantiles(y_true, quantiles, taus)` — the continuous ranked
+    probability score approximated from a `(n, k)` grid of predictive
+    quantiles: twice the pinball loss integrated over the probability
+    scale with the trapezoid rule. Exact for piecewise-linear quantile
+    functions, converging to the true CRPS as the grid refines toward 0
+    and 1; guards reject an unsorted, out-of-range, or single-level grid
+    rather than return a silently wrong integral.
+  - `coverage_breakdown(y_true, lower, upper)` — coverage split into its
+    two failure directions (`inside_pct`, `below_lower_pct`,
+    `above_upper_pct`), because 80% coverage with every miss above the
+    upper bound is a biased band, not a calibrated one. Boundary outcomes
+    count as inside, matching `interval_coverage`.
+- **A worked, measured docs section**: [intervals.md](docs/intervals.md)
+  gains "Scoring the intervals" with the seed-3 demo numbers — level-0.8
+  bands on 16 origins score 9.506 against a mean width of 8.975, the
+  0.531 difference being the `2 / alpha` price of exactly two misses, one
+  per tail — and the implied-quantile-grid recipe that reads a symmetric
+  band's edges as marginal quantiles to feed the CRPS (1.4937 on the same
+  folds). The API reference picks the module up as its own section.
+- **55 new tests** (821 → 876): every rule against hand-computed
+  literals, the sharpening property that motivates proper scoring in the
+  first place, the degenerate/uniform CRPS closed forms, the
+  truncated-grid arithmetic, the guard paths, and a wiring test that
+  scores `ConformalCalibrator` bounds over a real backtest frame.
+
+### Fixed
+
+- **`make typecheck` works in the locked dev environment again.** The
+  committed `uv.lock` pinned `pandas-stubs 3.1.0.261029`, whose
+  `DataFrameGroupBy.apply` overloads reject the `include_groups=` kwarg
+  the demo snapshot builder passes — CI's pip-installed leg resolved the
+  newer stubs and stayed green while a developer's locked environment
+  failed. The lock now carries `pandas-stubs 3.1.2.261202`, one scoped
+  `uv lock --upgrade-package` command; the CI world and the locked world
+  type-check identically again.
+
 ## [0.18.0] - 2026-12-05
 
 The exchangeability caveat ADR 0008 stated gets its fix: block calibration.

@@ -10,6 +10,10 @@
 * :mod:`forecastforge.evaluation.conformal` — split-conformal prediction
   intervals calibrated on the backtester's residuals, per horizon step
   (ADR 0008).
+* :mod:`forecastforge.evaluation.scoring` — proper scoring rules for the
+  intervals and any other probabilistic forecast: pinball loss, the
+  interval (Winkler) score, CRPS from a quantile grid, and the two-tail
+  coverage breakdown.
 """
 
 from __future__ import annotations
@@ -37,22 +41,36 @@ from forecastforge.evaluation.metrics import (
     rmse,
     smape,
 )
+from forecastforge.evaluation.scoring import (
+    CoverageBreakdown,
+    IntervalScore,
+    coverage_breakdown,
+    crps_from_quantiles,
+    interval_score,
+    pinball_loss,
+)
 
 __all__ = [
     "METRICS",
     "BacktestConfig",
     "BacktestResult",
     "ConformalCalibrator",
+    "CoverageBreakdown",
     "Fold",
+    "IntervalScore",
     "MetricSet",
     "WalkForwardBacktester",
+    "coverage_breakdown",
+    "crps_from_quantiles",
     "directional_accuracy",
     "evaluate",
     "interval_coverage",
+    "interval_score",
     "mae",
     "mae_by_step",
     "mase",
     "mase_scale",
+    "pinball_loss",
     "quantile_index",
     "rank_models",
     "rmse",

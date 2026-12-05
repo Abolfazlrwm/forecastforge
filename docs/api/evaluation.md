@@ -20,6 +20,10 @@ before its cutoff and scores predictions against targets strictly after it.
 
 ::: forecastforge.evaluation.conformal
 
+## Probabilistic scoring
+
+::: forecastforge.evaluation.scoring
+
 ## Benchmark
 
 ::: forecastforge.evaluation.benchmark

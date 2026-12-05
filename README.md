@@ -556,8 +556,12 @@ false number. Since 0.17.0 the fitted
 wrapper also serializes — pinned, registered, and served like any baseline,
 with a registered conformal model answering its intervals over the
 registry-backed API, the coverage level and calibration coverage quoted in
-the response. The math, the caveats, and
-the acceptance-tested coverage walkthrough are in
+the response. Since 0.19.0 the bands are scored, not just trusted: the
+proper scoring rules - pinball loss, the interval/Winkler score, CRPS from
+a quantile grid - and a two-tail coverage breakdown ship in
+`forecastforge.evaluation.scoring`, so a sharper well-calibrated band wins
+under a rule that cannot be gamed by width. The math, the caveats, the
+scoring walkthrough, and the acceptance-tested coverage walkthrough are in
 [docs/intervals.md](docs/intervals.md); the design decisions are
 [ADR 0008](docs/adr/0008-conformalize-with-walk-forward-residuals.md) and
 [ADR 0009](docs/adr/0009-conformalize-dependent-residuals-with-blocks.md).

@@ -150,6 +150,92 @@ nothing. `summary()` returns one row per horizon step; `interval_coverage`
 (from `forecastforge.evaluation.metrics`) scores a fresh interval against
 realized outcomes when ground truth arrives.
 
+## Scoring the intervals
+
+Coverage alone cannot rank two interval forecasts: a lazy 90% band and a
+sharp 90% band can both cover at 90%, and the lazy one hides behind the
+same number. The proper scoring rules in
+`forecastforge.evaluation.scoring` close that gap — each rule is built so
+its expectation is minimized exactly by the true predictive distribution,
+which makes a sharper well-calibrated band win, always. Three rules ship:
+
+- **`pinball_loss(y_true, y_quantile, tau)`** — the proper rule for a
+  single quantile forecast and the M4/M5 quantile-track metric. It prices
+  the asymmetry a quantile promises: at `tau = 0.9` an under-prediction
+  costs nine times an over-prediction of the same size.
+- **`interval_score(y_true, lower, upper, level)`** — the interval score of
+  Gneiting & Raftery (2007), the same functional much of the applied
+  literature calls the Winkler score. A calibrated band scores its width;
+  every miss pays `2 / alpha` times its distance beyond the edge — at
+  level 0.9, one unit past the edge costs twenty.
+- **`crps_from_quantiles(y_true, quantiles, taus)`** — the continuous
+  ranked probability score approximated from a grid of predictive
+  quantiles: twice the pinball loss integrated over the probability scale
+  with the trapezoid rule. Exact for piecewise-linear quantile functions;
+  converges to the true CRPS as the grid refines toward 0 and 1.
+
+And one diagnostic that reads the misses rather than averaging them:
+**`coverage_breakdown`** splits a coverage percentage into its two failure
+directions, because 80% coverage with every miss above the upper bound is a
+biased band, not a calibrated one.
+
+Scoring the calibrator's own bands against the outcomes they claimed is a
+three-liner per rule:
+
+```python
+import numpy as np
+from forecastforge.evaluation import (
+    ConformalCalibrator,
+    coverage_breakdown,
+    crps_from_quantiles,
+    interval_score,
+    pinball_loss,
+)
+
+calibrator = ConformalCalibrator.from_backtest(result, "naive", level=0.8)
+frame = result.predictions[result.predictions["model"] == "naive"]
+step7 = frame[frame["horizon"] == 7]
+y_true = step7["y_true"].to_numpy(dtype="float64")
+y_pred = step7["y_pred"].to_numpy(dtype="float64")
+half = calibrator.half_width(7)  # 4.4875 on the seed-3 demo series
+
+scored = interval_score(y_true, y_pred - half, y_pred + half, 0.8)
+# IntervalScore(score=9.506, level=0.8, alpha=0.2, coverage_pct=87.5,
+#               mean_width=8.975, n_observations=16)
+breakdown = coverage_breakdown(y_true, y_pred - half, y_pred + half)
+# {'inside_pct': 87.5, 'below_lower_pct': 6.25, 'above_upper_pct': 6.25}
+```
+
+Read the two numbers together: the band covered 87.5% against a nominal
+80%, and the score (9.506) sits just above the mean width (8.975) — the
+0.531 difference is exactly the `2 / alpha` price of the two misses, one
+per tail, priced symmetrically.
+
+The CRPS needs more than two quantiles. The calibrator's bounds answer any
+level from the same stored scores, so a symmetric quantile grid falls out
+by querying several levels and reading each band's edges as the implied
+marginal quantiles at `(1 - L) / 2` and `(1 + L) / 2`:
+
+```python
+levels = (0.5, 0.8, 0.9)
+taus, quantiles = [], []
+for level in levels:
+    h = calibrator.half_width(7, level)
+    taus += [(1 - level) / 2, (1 + level) / 2]
+    quantiles += [y_pred - h, y_pred + h]
+order = np.argsort(taus)
+taus = np.asarray(taus)[order]
+quantiles = np.asarray(quantiles)[order].T  # shape (n_observations, k)
+
+crps_from_quantiles(y_true, quantiles, taus)  # 1.4937 on the same folds
+```
+
+The rules take plain arrays, so they score anything that emits bounds —
+the calibrator, its serialized registry artifact, or a third-party
+forecaster. `interval_coverage` stays the one-number summary;
+`coverage_breakdown` and the scores are what you reach for when the single
+number starts hiding the shape of the misses.
+
 ## Design notes
 
 - **Per-step widths, not one pooled width.** A direct multi-step forecast's
