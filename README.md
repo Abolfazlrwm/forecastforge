@@ -524,6 +524,35 @@ What this demonstrates:
 - **Honest reporting**: the benchmark states its tolerance for calling
   something a win, and reports a tie as a tie.
 
+### Prediction intervals
+
+The model contract has always reserved `predict_interval`; in 0.16.0 the
+promise is kept, without a Gaussian assumption anywhere: any forecaster can
+be wrapped into an interval-emitting model whose bounds are calibrated on
+the walk-forward backtester's own residuals — split conformal, per horizon
+step, with the finite-sample-corrected quantile:
+
+```python
+from forecastforge.models import ConformalForecaster, SeasonalNaive
+
+model = ConformalForecaster(SeasonalNaive(season=7, horizon=7), initial_train=120, step=10)
+model.fit(series.target_series)
+lower, upper = model.predict_interval(0.9)
+model.calibrator.diagnose()
+# {'level': 0.9, 'alpha': 0.1, 'n_scores': 48, 'quantile_index': 45,
+#  'calibration_coverage': 0.9375, 'degraded': False}
+```
+
+The coverage guarantee is distribution-free and finite-sample, with the
+honest limit stated up front: it assumes exchangeable residuals, and
+autocorrelated series bend that, so the calibrator reports its
+calibration-set coverage next to the nominal level instead of hiding the
+gap. A level the sample cannot guarantee (the ceiling is `n/(n+1)`) raises
+by default rather than publish a false number. The math, the caveats, and
+the acceptance-tested coverage walkthrough are in
+[docs/intervals.md](docs/intervals.md); the design decision is
+[ADR 0008](docs/adr/0008-conformalize-with-walk-forward-residuals.md).
+
 ### Command line
 
 The same stages run from a terminal through the `forecastforge` console

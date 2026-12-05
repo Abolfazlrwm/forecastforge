@@ -16,6 +16,10 @@ before its cutoff and scores predictions against targets strictly after it.
 
 ::: forecastforge.evaluation.compare
 
+## Conformal intervals
+
+::: forecastforge.evaluation.conformal
+
 ## Benchmark
 
 ::: forecastforge.evaluation.benchmark

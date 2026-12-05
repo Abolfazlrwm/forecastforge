@@ -90,6 +90,7 @@ nav:
   - Data pipeline: data-pipeline.md
   - Feature engineering: feature-engineering.md
   - Model comparison: model-comparison.md
+  - Prediction intervals: intervals.md
   - Benchmark results: assets/benchmark_results.md
   - Real-market benchmark: assets/market_benchmark_results.md
   - Performance report: performance.md
@@ -110,6 +111,7 @@ nav:
       - ADR 0005, model registry: adr/0005-register-models-as-pointers-to-runs.md
       - ADR 0006, registry-backed serving: adr/0006-serve-registered-models-through-the-api.md
       - ADR 0007, webhook alert routing: adr/0007-route-monitoring-alerts-through-webhooks.md
+      - ADR 0008, conformal intervals: adr/0008-conformalize-with-walk-forward-residuals.md
   - API reference:
       - Overview: api/overview.md
       - Config: api/config.md

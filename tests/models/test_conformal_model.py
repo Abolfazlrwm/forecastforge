@@ -1,0 +1,223 @@
+"""Tests for the conformalized forecaster wrapper.
+
+Two concerns live here. The wrapper's *contract*: it is a Forecaster with
+``supports_intervals = True`` whose point forecast is exactly the inner
+model's, whose calibration rides the audited backtester, and whose guards
+raise before fit. And the wrapper's *substance*: on the deterministic
+synthetic fixture, a 90% interval must actually cover the outcomes of later
+origins — the empirical claim the module exists to make, checked with a
+generous acceptance band because the guarantee is exchangeability-based and
+the fixture's residuals are autocorrelated.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+from numpy.typing import NDArray
+
+from forecastforge.core.errors import DataValidationError
+from forecastforge.models import ConformalForecaster, Drift, Naive, SeasonalNaive
+from forecastforge.models.base import Forecaster
+
+# -- contract ---------------------------------------------------------------
+
+
+@pytest.fixture
+def fitted_model(synthetic_close: pd.Series) -> ConformalForecaster:
+    """A fitted wrapper: 16 calibration folds, level 0.9."""
+    model = ConformalForecaster(Naive(horizon=7), initial_train=120, step=30)
+    model.fit(synthetic_close)
+    return model
+
+
+def test_wrapper_reports_itself_as_an_interval_model() -> None:
+    model = ConformalForecaster(Naive(horizon=7))
+    assert isinstance(model, Forecaster)
+    assert model.supports_intervals is True
+    assert model.name == "conformal"
+    # The fitted state is numpy score arrays, not JSON-shaped: serialization
+    # stays opt-in per class and is not claimed here.
+    assert model.supports_serialization is False
+
+
+def test_wrapper_inherits_the_inner_horizon() -> None:
+    assert ConformalForecaster(Naive(horizon=7)).horizon == 7
+    assert ConformalForecaster(Drift(horizon=5)).horizon == 5
+
+
+def test_wrapper_refits_a_fitted_inner_model_from_scratch(
+    synthetic_close: pd.Series,
+) -> None:
+    inner = Naive(horizon=3).fit(synthetic_close)  # already fitted on purpose
+    model = ConformalForecaster(inner, initial_train=120, step=60)
+    model.fit(synthetic_close)  # must not carry the inner fit's state
+    assert model.calibrator.n_folds == 8
+
+
+def test_point_forecast_is_the_inner_models(synthetic_close: pd.Series) -> None:
+    wrapper = ConformalForecaster(Naive(horizon=7), initial_train=120, step=30)
+    wrapper.fit(synthetic_close)
+    inner = Naive(horizon=7).fit(synthetic_close)
+    np.testing.assert_array_equal(wrapper.predict(), inner.predict())
+
+
+def test_interval_brackets_the_point_forecast(fitted_model: ConformalForecaster) -> None:
+    lower, upper = fitted_model.predict_interval(0.9)
+    point = fitted_model.predict()
+    assert lower.shape == (7,)
+    assert upper.shape == (7,)
+    assert (lower <= point).all()
+    assert (point <= upper).all()
+
+
+def test_interval_widths_grow_strictly_with_level(
+    fitted_model: ConformalForecaster,
+) -> None:
+    # n = 16 folds: levels up to 16/17 = 0.941 are attainable.
+    lower_80, upper_80 = fitted_model.predict_interval(0.8)
+    lower_90, upper_90 = fitted_model.predict_interval(0.9)
+    assert (upper_90 - lower_90 >= upper_80 - lower_80).all()
+    # 0.9 needs k = ceil(17 * 0.9) = 16; 0.8 needs k = ceil(17 * 0.8) = 14.
+    assert fitted_model.calibrator.diagnose(0.9)["quantile_index"] == 16
+    assert fitted_model.calibrator.diagnose(0.8)["quantile_index"] == 14
+
+
+# -- guards -----------------------------------------------------------------
+
+
+def test_predict_interval_before_fit_raises(synthetic_close: pd.Series) -> None:
+    model = ConformalForecaster(Naive(horizon=7), initial_train=120)
+    with pytest.raises(RuntimeError, match="called before fit"):
+        model.predict_interval()
+
+
+def test_calibrator_before_fit_raises() -> None:
+    model = ConformalForecaster(Naive(horizon=7))
+    with pytest.raises(RuntimeError, match="accessed before fit"):
+        _ = model.calibrator
+
+
+@pytest.mark.parametrize("level", [0.0, 1.0, 1.2, -0.1])
+def test_constructor_rejects_out_of_range_levels(level: float) -> None:
+    with pytest.raises(DataValidationError, match="strictly between 0 and 1"):
+        ConformalForecaster(Naive(horizon=7), level=level)
+
+
+def test_clone_clears_the_calibration_state(
+    synthetic_close: pd.Series,
+) -> None:
+    fitted = ConformalForecaster(Naive(horizon=7), initial_train=120, step=30)
+    fitted.fit(synthetic_close)
+    duplicate = fitted.clone()
+    assert duplicate._fitted is False
+    with pytest.raises(RuntimeError, match="accessed before fit"):
+        _ = duplicate.calibrator  # the fitted scores must not leak into the twin
+    duplicate.fit(synthetic_close)  # and the twin refits cleanly
+    assert duplicate.calibrator.n_folds == 16
+
+
+def test_repr_names_the_inner_model() -> None:
+    text = repr(ConformalForecaster(Naive(horizon=7), level=0.8, step=30))
+    assert "Naive(horizon=7)" in text
+    assert "level=0.8" in text
+    assert "step=30" in text
+
+
+# -- strict mode through the wrapper ----------------------------------------
+
+
+def test_lenient_wrapper_falls_back_and_records_degradation(
+    synthetic_close: pd.Series,
+) -> None:
+    # 8 folds: the attainable ceiling is 8/9 = 0.889, so 0.95 needs leniency.
+    model = ConformalForecaster(Naive(horizon=2), initial_train=120, step=60, strict=False)
+    model.fit(synthetic_close)
+    lower, upper = model.predict_interval(0.95)
+    point = model.predict()
+    assert (lower <= point).all()
+    assert (point <= upper).all()
+    assert model.calibrator.diagnose(0.95)["degraded"] is True
+
+
+def test_strict_wrapper_refuses_unattainable_levels(
+    synthetic_close: pd.Series,
+) -> None:
+    model = ConformalForecaster(Naive(horizon=2), initial_train=120, step=60)
+    model.fit(synthetic_close)
+    with pytest.raises(DataValidationError, match="not attainable from 8"):
+        model.predict_interval(0.95)
+
+
+# -- features pass-through --------------------------------------------------
+
+
+class _FeatureAware(Forecaster):
+    """A stub whose fit genuinely consumes an exogenous column."""
+
+    name = "feature_aware"
+    requires_features = True
+
+    def __init__(self, *, horizon: int = 2) -> None:
+        super().__init__(horizon=horizon)
+
+    def _fit(self, series: pd.Series, features: pd.DataFrame | None) -> None:
+        assert features is not None, "the stub is defined to require features"
+        self._value = float(features["signal"].iloc[-1])
+
+    def _predict(self) -> NDArray[np.float64]:
+        return np.full(self.horizon, self._value, dtype="float64")
+
+
+def test_wrapper_passes_features_to_calibration_and_final_fit(
+    synthetic_close: pd.Series,
+) -> None:
+    series = synthetic_close
+    features = pd.DataFrame({"signal": np.arange(len(series), dtype="float64")}, index=series.index)
+    # 10 folds: origins 120 + 50k with horizon 2 need origin <= 597, so
+    # k = 0..9; level 0.9 needs k = ceil(11 * 0.9) = 10, exactly attainable.
+    model = ConformalForecaster(_FeatureAware(horizon=2), initial_train=120, step=50)
+    model.fit(series, features=features)
+    assert model.calibrator.n_folds == 10
+    lower, upper = model.predict_interval(0.9)
+    assert np.isfinite(lower).all()
+    assert np.isfinite(upper).all()
+    # The stub forecasts its last seen feature value; the final fit saw row 599.
+    assert model.predict()[0] == pytest.approx(599.0)
+
+
+# -- the substance: empirical coverage ---------------------------------------
+
+
+def test_ninety_percent_interval_covers_later_origins(
+    synthetic_close: pd.Series,
+) -> None:
+    """Calibrate on rows 0..449, then walk origins 450..592.
+
+    The wrapper is fitted on the first 450 rows (47 folds); its per-step
+    half-widths are then applied to fresh SeasonalNaive forecasts from 143
+    later origins. With exchangeability the expected coverage is at least
+    0.9; the fixture's residuals are autocorrelated, so the acceptance band
+    is generous ([0.78, 0.99]) — the point is to catch a broken calibration
+    (empty widths, an off-by-one quantile), not to certify the guarantee.
+    """
+    series = synthetic_close
+    model = ConformalForecaster(SeasonalNaive(season=7, horizon=7), initial_train=120, step=7)
+    model.fit(series.iloc[:450])
+    assert model.calibrator.n_folds == 47
+
+    _lower, upper = model.predict_interval(0.9)
+    widths = upper - model.predict()  # symmetric, so one side carries both
+
+    covered = 0
+    total = 0
+    for t in range(450, 593):
+        forecast = SeasonalNaive(season=7, horizon=7).fit(series.iloc[:t]).predict()
+        actual = series.iloc[t : t + 7].to_numpy()
+        inside = (actual >= forecast - widths) & (actual <= forecast + widths)
+        covered += int(inside.sum())
+        total += 7
+    rate = covered / total
+
+    assert 0.78 <= rate <= 0.99, f"empirical coverage {rate:.3f} outside the band"

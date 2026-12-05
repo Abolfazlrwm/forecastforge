@@ -5,6 +5,75 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-05
+
+The model contract's oldest unkept promise is kept: `predict_interval`
+exists on every `Forecaster` and `interval_coverage` has a producer. The
+mechanism is split-conformal calibration on the walk-forward backtester's
+own residuals — distribution-free, finite-sample, zero new dependencies —
+and the CI fleet gains an OpenSSF Scorecard leg with its public badge.
+
+### Added
+
+- **Conformal calibration** (`forecastforge.evaluation.conformal`):
+  `ConformalCalibrator` turns a `BacktestResult` into per-horizon-step
+  half-widths — step `h` gets the finite-sample-corrected conformal
+  quantile `k = ceil((n+1)(1-alpha))` of step `h`'s absolute residuals, so
+  the widths grow with the horizon the way multi-step errors do. The
+  calibrator answers any level from the same stored scores (`half_width`
+  and `bounds` take an explicit level), exposes `summary()` (one row per
+  step) and `diagnose()` (nominal level, quantile position,
+  calibration-set coverage `k/n`, and any degradation), and refuses
+  unattainable levels by default: with `n` scores the reachable ceiling is
+  `n/(n+1)`, and a level beyond it raises `DataValidationError` naming the
+  ceiling rather than publish a number the math does not support —
+  `strict=False` falls back to the largest observed score and records the
+  degradation. The guarantee's honest limit is stated where the numbers
+  are read: exchangeability of the residuals, which autocorrelated series
+  bend, making the stated coverage approximate — reported, not hidden
+  ([ADR 0008](docs/adr/0008-conformalize-with-walk-forward-residuals.md)).
+- **The conformalized wrapper** (`forecastforge.models.conformal`):
+  `ConformalForecaster` wraps any forecaster, runs the audited walk-forward
+  backtester at fit time to collect the inner model's honest residuals,
+  calibrates from them, and then behaves like every other model — the
+  point forecast is exactly the inner model's, `predict_interval` wraps it
+  with the calibrated bounds, `supports_intervals` is finally True for a
+  shipped class, and `clone()` clears the calibration state so a twin
+  refits from scratch. One implementation covers the baselines, the
+  statistical models, and the gradient booster alike; per-model interval
+  code would have had to be written, reviewed, and kept correct N times.
+  Serialization stays opt-out (`supports_serialization` False) until the
+  score arrays' JSON shape is tested. `forecastforge.models` re-exports
+  the wrapper through a PEP 562 module `__getattr__` — the models↔evaluation
+  import cycle is real, and eager both ways would deadlock (the same lazy
+  pattern the serving package uses for its optional FastAPI boundary).
+- **Interval documentation** ([docs/intervals.md](docs/intervals.md)): the
+  mechanism, a runnable walkthrough whose printed numbers come from the
+  documented command, the guarantee and where it bends, direct-calibrator
+  usage for backtests that scored several models, and the design notes.
+  `mkdocs` nav gains the page and ADR 0008; the API reference covers the
+  new module; the README's feature tour gains a "Prediction intervals"
+  section.
+- **OpenSSF Scorecard** (`.github/workflows/scorecard.yml`): the repository
+  is scored weekly (and on push) against the supply-chain checks — token
+  permissions, pinned dependencies, release provenance, code review — with
+  results published to the Scorecard API and uploaded to the Security tab
+  as SARIF, and the public badge added to the README next to CodeQL. The
+  workflow runs with `permissions: read` at the top level and grants
+  `id-token: write` only to the analysis job, which is the keyless-OIDC
+  boundary the action documents; no stored PAT anywhere.
+- **Dependabot Actions bumps merged**: the github-actions group (PR #32)
+  was squash-merged after a fully green CI run, keeping the fleet current.
+
+### Changed
+
+- The evaluation package exports `ConformalCalibrator`, `quantile_index`,
+  and `validate_level`; the models package lazy-exports
+  `ConformalForecaster`. Both `__init__` docstrings describe the new
+  surface and the lazy boundary.
+- The CHANGELOG's release link block, stale since 0.4.0, now carries a ref
+  for every release through this one.
+
 ## [0.15.0] - 2026-12-03
 
 Phase 9 — showcase, documentation, and community onboarding — closes with
@@ -900,7 +969,21 @@ community health files.
 - The Makefile and pre-commit config hardcoded a `python3.12` interpreter;
   both now detect the virtualenv interpreter and fall back to `python`.
 
-[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.14.0...v0.15.0
+[0.14.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.13.0...v0.14.0
+[0.13.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.6.1...v0.7.0
+[0.6.1]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.5.1...v0.6.0
+[0.5.1]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.1.1...v0.2.0
