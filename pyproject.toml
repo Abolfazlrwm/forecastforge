@@ -228,6 +228,14 @@ filterwarnings = [
     # that is the documented, network-free way the serving contract tests
     # drive the API. Ignore the family until fastapi migrates.
     "ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning",
+    # opentelemetry >= 1.46 deprecates its _logs shim (which fastapi's
+    # tracing support imports at module load) in favor of opentelemetry.logs.
+    # fastapi 0.165 pulled opentelemetry-api in, so a freshly resolved
+    # environment emits this DeprecationWarning on the first serving-test
+    # import, and the strict policy above turns it into a collection error.
+    # Ignore the family until opentelemetry retires the shim or fastapi
+    # moves to the new module.
+    "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
 ]
 
 [tool.coverage.run]
