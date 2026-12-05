@@ -4,12 +4,12 @@ Thank you for your interest in contributing to ForecastForge. This
 document describes the conventions and workflow used to keep the
 project consistent and maintainable across many contributors.
 
-> **Note on current scope:** Phases 0 (repository foundation), 1 (data
-> layer, schemas, and validation), 2 (feature engineering), and 3 (models
-> and evaluation) are completed and merged to `main`. Phase 4 (CLI and
-> pipeline orchestration) is next.
+> **Note on current scope:** All nine roadmap phases (0–9) are
+> completed and merged to `main`. ForecastForge is in its deployment and
+> release phase; current contributions should focus on maintenance,
+> reliability, documentation, and scoped follow-on improvements.
 > See the [Roadmap Summary](README.md#roadmap-summary) in `README.md` for
-> the full plan.
+> the completed milestones.
 
 ## Code of Conduct
 
