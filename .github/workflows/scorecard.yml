@@ -1,0 +1,67 @@
+name: Scorecard supply-chain security
+
+# OpenSSF Scorecard for ForecastForge.
+#
+# Scorecard scores the repository itself against ~20 automated supply-chain
+# checks — token permissions, pinned dependencies, release provenance,
+# code review, vulnerability scanning — and the results land in the
+# Security tab as SARIF so every finding carries a remediation pointer.
+# Publishing the results also feeds the public badge in the README, which
+# is the point: a project that asks for trust shows its audit trail.
+#
+# The action needs `id-token: write` to authenticate to the Scorecard
+# API with a short-lived workflow identity (no stored PAT anywhere);
+# everything else is read-only. Results are published only for the
+# default branch, which is what the badge reads.
+
+on:
+  # Branch protection changed — the score for the Branch-Protection check
+  # can move without a push to this file.
+  branch_protection_rule:
+    types: [created, deleted, edited]
+  schedule:
+    # Weekly, Mondays 05:23 UTC — deliberately off the hour and off the
+    # security.yml window so the two never queue together.
+    - cron: "23 5 * * 1"
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions: read
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      security-events: write # publish the SARIF to the Security tab
+      id-token: write # keyless OIDC auth to the Scorecard API
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false # scorecard flags long-lived tokens
+
+      - name: Run Scorecard analysis
+        uses: ossf/scorecard-action@v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true # feeds the public README badge
+
+      - name: Upload the SARIF artifact
+        # Kept for forensics: the Security tab shows findings, the
+        # artifact preserves the raw scorecard run verbatim.
+        uses: actions/upload-artifact@v7
+        with:
+          name: SARIF-file
+          path: results.sarif
+          retention-days: 5
+
+      - name: Upload the results to the Security tab
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: results.sarif

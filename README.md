@@ -10,6 +10,7 @@
 [![CI](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/ci.yml)
 [![Docs](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/docs.yml/badge.svg)](https://abolfazlrwm.github.io/forecastforge/)
 [![CodeQL](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/security.yml/badge.svg)](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/security.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Abolfazlrwm/forecastforge/badge)](https://scorecard.dev/viewer/?uri=github.com/Abolfazlrwm/forecastforge)
 [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Abolfazlrwm/forecastforge/main/badges/coverage.json)](https://github.com/Abolfazlrwm/forecastforge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-261230.svg)](https://github.com/astral-sh/ruff)
