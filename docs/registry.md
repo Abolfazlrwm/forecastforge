@@ -111,6 +111,15 @@ are derived only from what the digest pins. See
 [docs/serving.md](serving.md) for the full surface, the error mapping,
 and the refusal cases.
 
+The serialization surface is not limited to the baselines: the conformal
+wrapper ([intervals](intervals.md#serialization-the-fitted-wrapper-as-a-registry-artifact))
+round-trips too, so a registered wrapper serves its prediction intervals
+alongside the point forecast, with the coverage level and the
+calibration-set coverage quoted in the response. The inner model must be
+one of the serialization-capable baselines — a wrapper around ETS, ARIMA,
+or LightGBM refuses to serialize rather than write an unrestorable
+record.
+
 ## Boundary
 
 Like the run store, the registry is deliberately not a service:

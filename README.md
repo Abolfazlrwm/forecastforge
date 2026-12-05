@@ -548,7 +548,11 @@ honest limit stated up front: it assumes exchangeable residuals, and
 autocorrelated series bend that, so the calibrator reports its
 calibration-set coverage next to the nominal level instead of hiding the
 gap. A level the sample cannot guarantee (the ceiling is `n/(n+1)`) raises
-by default rather than publish a false number. The math, the caveats, and
+by default rather than publish a false number. Since 0.17.0 the fitted
+wrapper also serializes — pinned, registered, and served like any baseline,
+with a registered conformal model answering its intervals over the
+registry-backed API, the coverage level and calibration coverage quoted in
+the response. The math, the caveats, and
 the acceptance-tested coverage walkthrough are in
 [docs/intervals.md](docs/intervals.md); the design decision is
 [ADR 0008](docs/adr/0008-conformalize-with-walk-forward-residuals.md).

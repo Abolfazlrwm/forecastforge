@@ -24,7 +24,9 @@ Routes:
 * ``POST /v1/registry/{name}/forecast`` — serve a registered model's
   pinned fitted state: the pointer is resolved, the artifact re-hashed
   against both pins, and the forecast continues the artifact's own
-  timeline.
+  timeline. A registered conformal model (ADR 0008) also serves its
+  prediction intervals, quoted with the level and the calibration
+  coverage they answer at.
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -226,6 +228,9 @@ def _mount_registry_routes(application: FastAPI) -> None:
                 IntervalRow(timestamp=stamp, lower=float(low), upper=float(high))
                 for stamp, low, high in zip(stamps, lower, upper, strict=True)
             ]
+            interval_level, interval_coverage = _interval_provenance(registration.model)
+        else:
+            interval_level, interval_coverage = None, None
         return RegistryForecastResponse(
             model=registration.record.model,
             version=registration.record.version,
@@ -239,6 +244,8 @@ def _mount_registry_routes(application: FastAPI) -> None:
                 for stamp, value in zip(stamps, values, strict=True)
             ],
             intervals=intervals,
+            interval_level=interval_level,
+            interval_coverage=interval_coverage,
         )
 
 
@@ -686,6 +693,32 @@ def _median_spacing(index: pd.DatetimeIndex) -> str:
     if seconds % _SECONDS_PER_DAY == 0 and seconds >= _SECONDS_PER_DAY:
         return f"{int(seconds // _SECONDS_PER_DAY)}D"
     return f"{int(seconds * 1000)}ms"
+
+
+def _interval_provenance(model: Forecaster) -> tuple[float | None, float | None]:
+    """The level and calibration coverage a served interval quotes, when known.
+
+    Only the conformal wrapper (ADR 0008) can answer: its calibrator's
+    ``diagnose`` reports the nominal level and the calibration-set
+    coverage ``k / n`` the quantile position implies — the honest number
+    published next to the bounds so a client can see the approximation
+    the exchangeability caveat admits. Any other interval-capable model
+    serves bounds without provenance rather than invented numbers.
+
+    The import is local for the same reason the wrapper map in the
+    registry serialization is: the wrapper pulls the evaluation stack,
+    and this module must import cleanly for a point-forecast-only
+    deployment.
+    """
+    from forecastforge.models.conformal import ConformalForecaster  # noqa: PLC0415
+
+    if not isinstance(model, ConformalForecaster):
+        return None, None
+    diagnostics = model.calibrator.diagnose()
+    return (
+        float(cast("float", diagnostics["level"])),
+        float(cast("float", diagnostics["calibration_coverage"])),
+    )
 
 
 def _resident_memory_bytes() -> int | None:

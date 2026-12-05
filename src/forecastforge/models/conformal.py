@@ -27,6 +27,17 @@ trade-offs — why split conformal, why per-step widths, why a wrapper rather
 than per-model implementations — are recorded in ADR 0008 and
 [docs/intervals.md](../../docs/intervals.md).
 
+Serialization note: the wrapper's fitted state is JSON-shaped — the inner
+model's own record nested under ``state["inner"]`` and the sorted calibration
+scores under ``state["scores"]`` — so a fitted wrapper round-trips through
+:func:`forecastforge.registry.serialization.save_model` and can be registered
+and served (ADR 0006). The inner model must itself support the JSON round
+trip: the baselines do, the estimator-backed models do not, and ``to_dict``
+refuses the latter rather than emitting a record that cannot be restored.
+The scores are floats in a JSON mapping keyed by horizon step, so a given
+fitted state hashes to the same SHA-256 on every save — the digest
+discipline the registry pins depends on it.
+
 Import note: this module depends on the evaluation stack, and the evaluation
 stack depends on :mod:`forecastforge.models` — an eager re-export here would
 close a circular import. :mod:`forecastforge.models` therefore exposes
@@ -38,13 +49,20 @@ only the import machinery's order differs.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any, cast
+
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
+from forecastforge.core.errors import TrackingError
 from forecastforge.evaluation.backtest import BacktestConfig, WalkForwardBacktester
 from forecastforge.evaluation.conformal import ConformalCalibrator, validate_level
 from forecastforge.models.base import Forecaster
+from forecastforge.models.registry import model_catalog
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from forecastforge.registry.serialization import SerializableForecaster
 
 __all__ = ["ConformalForecaster"]
 
@@ -73,6 +91,9 @@ class ConformalForecaster(Forecaster):
 
     Attributes:
         supports_intervals: Always True — this is the class's reason to be.
+        supports_serialization: Always True (given a serializable inner
+            model) — the fitted state is the calibration scores, which are
+            plain floats.
         calibrator: The fitted calibrator, for diagnostics and custom
             levels (raises before :meth:`fit`).
 
@@ -92,6 +113,7 @@ class ConformalForecaster(Forecaster):
 
     name = "conformal"
     supports_intervals = True
+    supports_serialization = True
 
     def __init__(
         self,
@@ -171,6 +193,149 @@ class ConformalForecaster(Forecaster):
         duplicate = super().clone()
         duplicate._calibrator = None
         return duplicate
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the configuration and fitted state as JSON-shaped data.
+
+        The record mirrors the baselines' contract — ``config`` carries
+        everything the constructor needs, ``state`` carries the fitted
+        state — with the wrapper's two additions: the inner model's own
+        record nested under ``state["inner"]`` (its identity, config, and
+        fitted state, restorable through the shared catalog) and the
+        per-step calibration scores under ``state["scores"]``, each list
+        the sorted absolute residuals the calibrator stored.
+
+        Returns:
+            The JSON-shaped record :meth:`from_dict` restores.
+
+        Raises:
+            TrackingError: If called before :meth:`fit`, or the wrapped
+                model does not support the JSON round trip (the
+                estimator-backed models do not; refusing here keeps an
+                unrestorable record from ever being written).
+        """
+        if not self._fitted or self._calibrator is None:
+            raise TrackingError(f"{type(self).__name__} is not fitted; fit it before saving")
+        if not type(self._inner).supports_serialization:
+            raise TrackingError(
+                f"the wrapped {type(self._inner).__name__} does not support JSON "
+                "serialization; wrap a dependency-free baseline instead"
+            )
+        serializable_inner = cast("SerializableForecaster", self._inner)
+        return {
+            "config": {
+                "horizon": self.horizon,
+                "level": self._level,
+                "initial_train": self._calibration_config.initial_train,
+                "step": self._calibration_config.step,
+                "gap": self._calibration_config.gap,
+                "window": self._calibration_config.window,
+                "seasonal_period": self._calibration_config.seasonal_period,
+                "strict": self._strict,
+            },
+            "state": {
+                "inner": {
+                    "model": type(self._inner).name,
+                    **serializable_inner.to_dict(),
+                },
+                "scores": {
+                    str(step): [float(value) for value in self._calibrator.scores[step]]
+                    for step in self._calibrator.steps
+                },
+            },
+        }
+
+    @classmethod
+    def from_dict(cls, record: dict[str, Any]) -> ConformalForecaster:
+        """Restore a fitted wrapper from :meth:`to_dict` data.
+
+        The inner model is restored first — through the shared catalog,
+        the same dispatch :func:`~forecastforge.registry.serialization.load_model`
+        uses — then the calibration scores rebuild a
+        :class:`~forecastforge.evaluation.conformal.ConformalCalibrator`, which
+        re-validates them (sorted, finite, one equal-length set per step).
+
+        Args:
+            record: The ``to_dict`` record; malformed or tampered shapes
+                are rejected rather than silently restored.
+
+        Returns:
+            The fitted wrapper, ready to predict and to answer
+            :meth:`predict_interval` from the restored scores.
+
+        Raises:
+            TrackingError: If the record's shape is wrong, the inner
+                model is unknown or unrestorable, the declared horizon
+                disagrees with the restored inner model's, or the score
+                map does not cover every horizon step exactly once.
+            DataValidationError: If the restored configuration values are
+                out of range, or the scores fail the calibrator's
+                validation.
+        """
+        try:
+            config = record["config"]
+            state = record["state"]
+            inner_record = state["inner"]
+            raw_scores = state["scores"]
+        except (KeyError, TypeError) as error:
+            raise TrackingError(
+                f"malformed {cls.__name__} record: missing {error.args[0]!r}"
+            ) from error
+        inner_name = inner_record.get("model")
+        catalog = model_catalog()
+        if inner_name not in catalog:
+            raise TrackingError(
+                f"conformal record names inner model {inner_name!r}, "
+                "which the catalog does not list"
+            )
+        inner_builder = cast("type[SerializableForecaster]", catalog[cast("str", inner_name)].build)
+        if not getattr(inner_builder, "supports_serialization", False):
+            raise TrackingError(
+                f"conformal record names inner model {inner_name!r}, which does "
+                "not support JSON restoration"
+            )
+        try:
+            inner = inner_builder.from_dict(
+                {"config": inner_record["config"], "state": inner_record["state"]}
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise TrackingError(
+                f"the conformal record's inner {inner_name!r} state cannot be restored: {error}"
+            ) from error
+        horizon = int(config["horizon"])
+        if inner.horizon != horizon:
+            raise TrackingError(
+                f"the conformal record declares horizon {horizon} but its inner "
+                f"{inner_name!r} carries horizon {inner.horizon}"
+            )
+        if not isinstance(raw_scores, dict) or set(raw_scores) != {
+            str(step) for step in range(1, horizon + 1)
+        }:
+            raise TrackingError(
+                f"the calibration scores must cover horizon steps 1..{horizon} exactly once"
+            )
+        scores = {
+            int(step): np.asarray(values, dtype="float64") for step, values in raw_scores.items()
+        }
+        model = cls(
+            inner,
+            level=float(config["level"]),
+            initial_train=int(config["initial_train"]),
+            step=int(config["step"]),
+            gap=int(config["gap"]),
+            window=None if config["window"] is None else int(config["window"]),
+            seasonal_period=int(config["seasonal_period"]),
+            strict=bool(config["strict"]),
+        )
+        # The constructor cloned the inner into an unfitted twin; the record's
+        # fitted inner replaces it, and the rebuilt calibrator completes the
+        # fitted state the clone must not carry.
+        model._inner = inner
+        model._calibrator = ConformalCalibrator(
+            scores, level=float(config["level"]), strict=bool(config["strict"])
+        )
+        model._fitted = True
+        return model
 
     def predict_interval(
         self, level: float = 0.9

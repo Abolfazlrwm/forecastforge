@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-05
+
+ADR 0008's recorded follow-up ships: the conformal wrapper serializes, so a
+fitted wrapper can be pinned, registered, and served like any baseline — and
+a registered conformal model now serves its prediction intervals through the
+registry-backed API, with the coverage level and the calibration-set coverage
+quoted next to the bounds. The last deliberately-open item of the uncertainty
+boundary is closed; the flat model catalog, the benchmarks, and the stateless
+surface are deliberately unchanged.
+
+### Added
+
+- **Wrapper serialization** (`forecastforge.models.conformal`):
+  `ConformalForecaster` implements `to_dict` / `from_dict` and carries
+  `supports_serialization = True`. The record keeps the baselines'
+  contract — `config` for the constructor, `state` for the fitted state —
+  with the inner model's own record nested under `state["inner"]`
+  (restorable through the shared catalog) and the per-step calibration
+  scores under `state["scores"]`. A wrapper around a model that does not
+  support the JSON round trip (ETS, ARIMA, LightGBM) refuses to serialize
+  rather than write an unrestorable record. The serialization is
+  digest-stable: a given fitted state hashes to the same SHA-256 on every
+  save, which is what the registry pins.
+- **Served interval provenance** (`forecastforge.serving`):
+  `RegistryForecastResponse` gains `interval_level` and
+  `interval_coverage` — the coverage level the served bounds answer at
+  and the calibration-set coverage `k / n` behind it, from the
+  calibrator's `diagnose()`. The exchangeability caveat is now
+  machine-readable: the honest number travels with the bounds, and a
+  point-forecast artifact leaves all three interval fields unset.
+
+### Changed
+
+- The registry serialization resolves the wrapper through a dedicated
+  wrapper map beside the flat model catalog
+  (`forecastforge.registry.serialization._wrapper_catalog`): the
+  catalog's `build` contract has no meaning for a wrapper whose first
+  argument is another forecaster, and keeping the wrapper out means the
+  benchmarks, the CLI model lists, and `GET /v1/models` stay exactly as
+  they were. `save_model` and `load_model` dispatch through the union.
+- `ConformalForecaster.from_dict` re-validates the restored state through
+  the calibrator's own rules (equal-length, finite, sorted scores) and
+  refuses records that name an unknown inner model, disagree with the
+  inner model's horizon, or do not cover every horizon step exactly once.
+- Docs: [intervals.md](docs/intervals.md) documents the record shape, the
+  refusals, and the digest discipline; [serving.md](docs/serving.md) and
+  [registry.md](docs/registry.md) document the served interval fields and
+  the stateless surface's point-forecast-only rationale; ADR 0008's
+  status records the amendment.
+
 ## [0.16.0] - 2026-12-05
 
 The model contract's oldest unkept promise is kept: `predict_interval`
@@ -969,7 +1019,8 @@ community health files.
 - The Makefile and pre-commit config hardcoded a `python3.12` interpreter;
   both now detect the virtualenv interpreter and fall back to `python`.
 
-[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.13.0...v0.14.0

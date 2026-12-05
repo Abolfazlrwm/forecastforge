@@ -5,6 +5,12 @@ serializes to one JSON file, the file pins its own digest, and the
 restored model predicts exactly what the original did. The optional
 estimator-backed models refuse the round trip rather than write a
 degraded record.
+
+The conformal wrapper (ADR 0008) round-trips too: its fitted state is the
+calibration scores, nested with the inner model's own record. It resolves
+through a wrapper map beside the flat catalog, and a tampered record —
+unrestorable inner, ragged or non-finite scores — is refused rather than
+silently restored.
 """
 
 from __future__ import annotations
@@ -18,7 +24,7 @@ import pandas as pd
 import pytest
 
 from forecastforge.core.errors import TrackingError
-from forecastforge.models import Drift, MovingAverage, Naive, SeasonalNaive
+from forecastforge.models import ConformalForecaster, Drift, MovingAverage, Naive, SeasonalNaive
 from forecastforge.models.statistical import ETSForecaster
 from forecastforge.registry import load_model, save_model
 
@@ -193,3 +199,108 @@ def test_a_malformed_timeline_block_is_treated_as_absent(tmp_path: Path) -> None
     restored = load_model(path)
     assert restored._timeline_record() is None
     np.testing.assert_array_equal(restored.predict(), original.predict())
+
+
+# -- the conformal wrapper: fitted scores as the artifact (ADR 0008) ----------
+
+
+def _fitted_wrapper() -> ConformalForecaster:
+    """A fitted wrapper whose calibration set has enough folds for 0.9.
+
+    Level 0.9 needs ``ceil((n+1) * 0.9) <= n``, first satisfied at nine
+    scores; the series is long enough for the folds the wrapper asks for.
+    """
+    model = ConformalForecaster(SeasonalNaive(season=7, horizon=5), initial_train=40, step=2)
+    model.fit(_series(length=120))
+    return model
+
+
+def test_conformal_round_trip_restores_intervals(tmp_path: Path) -> None:
+    """The wrapper dispatches through the wrapper map, not the flat catalog."""
+    original = _fitted_wrapper()
+    path = tmp_path / "conformal.json"
+    save_model(original, path)
+    restored = load_model(path)
+    assert type(restored) is ConformalForecaster
+    np.testing.assert_array_equal(restored.predict(), original.predict())
+    lower, upper = original.predict_interval()
+    rl, ru = restored.predict_interval()
+    np.testing.assert_array_equal(rl, lower)
+    np.testing.assert_array_equal(ru, upper)
+
+
+def test_conformal_serialization_is_stable(tmp_path: Path) -> None:
+    """A given fitted state hashes identically on every save."""
+    original = _fitted_wrapper()
+    first, second = tmp_path / "a.json", tmp_path / "b.json"
+    save_model(original, first)
+    save_model(original, second)
+    digest_a = hashlib.sha256(first.read_bytes()).hexdigest()
+    digest_b = hashlib.sha256(second.read_bytes()).hexdigest()
+    assert digest_a == digest_b
+
+
+def test_conformal_record_nests_the_inner_record(tmp_path: Path) -> None:
+    """The inner model rides inside the state, restorable through the catalog."""
+    original = _fitted_wrapper()
+    path = tmp_path / "conformal.json"
+    record = save_model(original, path)
+    inner = record["state"]["inner"]
+    assert inner["model"] == "seasonal_naive"
+    assert inner["config"]["season"] == 7
+    assert len(inner["state"]["values"]) == 120
+    # The scores are the sorted absolute residuals the calibrator stored.
+    scores = record["state"]["scores"]
+    assert set(scores) == {str(step) for step in range(1, 6)}
+    for values in scores.values():
+        assert values == sorted(values)
+        assert all(value >= 0 for value in values)
+
+
+def test_load_rejects_a_conformal_record_with_unrestorable_inner(tmp_path: Path) -> None:
+    original = _fitted_wrapper()
+    path = tmp_path / "conformal.json"
+    save_model(original, path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["state"]["inner"].pop("state")
+    path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(TrackingError, match="cannot be restored"):
+        load_model(path)
+
+
+def test_load_rejects_a_conformal_record_with_ragged_scores(tmp_path: Path) -> None:
+    """The calibrator's equal-length rule survives the round trip."""
+    original = _fitted_wrapper()
+    path = tmp_path / "conformal.json"
+    save_model(original, path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["state"]["scores"]["2"] = record["state"]["scores"]["2"][:-1]
+    path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(TrackingError, match="cannot be restored"):
+        load_model(path)
+
+
+def test_load_rejects_a_conformal_record_with_nonfinite_scores(tmp_path: Path) -> None:
+    original = _fitted_wrapper()
+    path = tmp_path / "conformal.json"
+    save_model(original, path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["state"]["scores"]["1"][0] = float("inf")
+    path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(TrackingError, match="cannot be restored"):
+        load_model(path)
+
+
+def test_conformal_artifact_without_a_timeline_is_refused_by_the_serve_path(
+    tmp_path: Path,
+) -> None:
+    """The wrapper record is v2 by construction; a stripped one cannot serve."""
+    original = _fitted_wrapper()
+    path = tmp_path / "conformal.json"
+    save_model(original, path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record.pop("timeline")
+    stripped = tmp_path / "stripped.json"
+    stripped.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    restored = load_model(stripped)
+    assert restored._timeline_record() is None

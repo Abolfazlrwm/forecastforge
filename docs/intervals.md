@@ -118,7 +118,53 @@ realized outcomes when ground truth arrives.
   module `__getattr__` (the same pattern the serving package uses for its
   optional FastAPI boundary). `from forecastforge.models import
   ConformalForecaster` works everywhere.
-- **Serialization stays out for now.** The fitted state is score arrays;
-  `supports_serialization` remains False until JSON-shaping them is tested.
-  A registered model that carries intervals is a documented future
-  direction (ADR 0008, Consequences).
+
+## Serialization: the fitted wrapper as a registry artifact
+
+The wrapper's fitted state is JSON-shaped, so a fitted wrapper round-trips
+through the registry serialization and can be pinned, registered, and served
+like any baseline (ADR 0008's recorded follow-up, now proven). The record
+keeps the baselines' contract — `config` for the constructor, `state` for the
+fitted state — with two additions:
+
+- `state["inner"]` nests the inner model's own record (its identity, config,
+  and fitted state), restorable through the shared model catalog;
+- `state["scores"]` maps each horizon step to the sorted absolute residuals
+  the calibrator stored, the arrays every interval is answered from.
+
+```python
+from forecastforge.registry import load_model, save_model
+
+save_model(model, "spy-conformal.json")   # one UTF-8 JSON file, digest-stable
+restored = load_model("spy-conformal.json")
+restored.predict_interval()               # the same bounds, from the same scores
+```
+
+Two refusals keep the record honest. A wrapper around a model that does not
+support the JSON round trip (ETS, ARIMA, LightGBM) refuses to serialize
+rather than write a record that cannot be restored — the dependency-free
+baselines are the intended inner models. And a tampered record is refused at
+load time: an unknown inner model, a horizon disagreement with the inner
+model, or a score map that does not cover every horizon step exactly once is
+rejected, and the calibrator's own validation re-runs on the restored scores
+(equal-length per step, finite).
+
+The digest discipline carries over unchanged: a given fitted state hashes to
+the same SHA-256 on every save, which is exactly what the registry pins.
+`supports_serialization` is True on the wrapper; the flat model catalog is
+deliberately unchanged — the wrapper resolves through a dedicated dispatch in
+`forecastforge.registry.serialization`, so the benchmarks, the CLI model
+lists, and the stateless serving surface stay exactly as they are.
+
+### Serving the intervals
+
+A registered conformal model serves its intervals through the
+[registry-backed serving](serving.md#registry-backed-serving) surface: the
+serve re-hashes the artifact against both pins, restores the fitted scores,
+and the response carries the per-step bands plus two provenance fields —
+`interval_level` (the coverage level the bounds answer at) and
+`interval_coverage` (the calibration-set coverage `k / n` behind that level).
+That last field is the exchangeability caveat made machine-readable: the
+honest number travels with the bounds, so a client can see the approximation
+instead of trusting a nominal level blindly. A point-forecast artifact leaves
+all three interval fields unset.

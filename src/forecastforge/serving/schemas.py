@@ -203,6 +203,15 @@ class RegistryForecastResponse(BaseModel):
     ``stage`` repeats the pointer a stage-addressed request resolved
     through. The forecast continues the artifact's own timeline, so the
     rows are reproducible from the pinned bytes alone.
+
+    When the served artifact emits prediction intervals (a registered
+    conformal model, ADR 0008), ``intervals`` carries the per-step bands
+    and ``interval_level`` / ``interval_coverage`` quote their provenance:
+    the coverage level the bounds answer at, and the calibration-set
+    coverage ``k / n`` behind that level — the honest number next to the
+    nominal one, since the conformal guarantee is approximate on
+    autocorrelated series. A point-forecast artifact leaves all three
+    unset.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -216,6 +225,8 @@ class RegistryForecastResponse(BaseModel):
     horizon: int
     forecast: list[ForecastRow]
     intervals: list[IntervalRow] | None = None
+    interval_level: float | None = None
+    interval_coverage: float | None = None
 
 
 class ForecastResponse(BaseModel):

@@ -8,18 +8,29 @@ synthetic fixture, a 90% interval must actually cover the outcomes of later
 origins — the empirical claim the module exists to make, checked with a
 generous acceptance band because the guarantee is exchangeability-based and
 the fixture's residuals are autocorrelated.
+
+A third concern is the wrapper's *portability*: the fitted state — the
+inner model's record and the calibration scores — round-trips through the
+registry serialization, so a fitted wrapper can be pinned, registered,
+and served (ADR 0006). The refusals are tested as firmly as the round
+trip: a record naming an unknown inner model, a horizon disagreement, or
+an incomplete score map is rejected rather than silently restored.
 """
 
 from __future__ import annotations
+
+import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 from numpy.typing import NDArray
 
-from forecastforge.core.errors import DataValidationError
+from forecastforge.core.errors import DataValidationError, TrackingError
 from forecastforge.models import ConformalForecaster, Drift, Naive, SeasonalNaive
 from forecastforge.models.base import Forecaster
+from forecastforge.registry import load_model, save_model
 
 # -- contract ---------------------------------------------------------------
 
@@ -37,9 +48,11 @@ def test_wrapper_reports_itself_as_an_interval_model() -> None:
     assert isinstance(model, Forecaster)
     assert model.supports_intervals is True
     assert model.name == "conformal"
-    # The fitted state is numpy score arrays, not JSON-shaped: serialization
-    # stays opt-in per class and is not claimed here.
-    assert model.supports_serialization is False
+    # The fitted state is the calibration score arrays plus the inner
+    # model's record — both JSON-shaped, so the wrapper round-trips
+    # through the registry serialization (ADR 0008, the recorded
+    # follow-up its Consequences promised once the shape was proven).
+    assert model.supports_serialization is True
 
 
 def test_wrapper_inherits_the_inner_horizon() -> None:
@@ -221,3 +234,103 @@ def test_ninety_percent_interval_covers_later_origins(
     rate = covered / total
 
     assert 0.78 <= rate <= 0.99, f"empirical coverage {rate:.3f} outside the band"
+
+
+# -- serialization: the record the registry pins -----------------------------
+
+
+class _OpaqueForecaster(Forecaster):
+    """A minimal forecaster that deliberately does not support serialization."""
+
+    name = "opaque"
+
+    def _fit(self, series: pd.Series, features: pd.DataFrame | None) -> None:
+        self._last = float(series.iloc[-1])
+
+    def _predict(self) -> NDArray[np.float64]:
+        return np.full(self.horizon, self._last, dtype="float64")
+
+
+@pytest.fixture
+def saved_wrapper(synthetic_close: pd.Series, tmp_path: Path) -> tuple[ConformalForecaster, Path]:
+    """A fitted wrapper saved to disk, with the file it was written to."""
+    model = ConformalForecaster(Naive(horizon=7), initial_train=120, step=30)
+    model.fit(synthetic_close)
+    path = tmp_path / "conformal.json"
+    save_model(model, path)
+    return model, path
+
+
+def test_record_shape_names_the_wrapper_and_the_inner(
+    saved_wrapper: tuple[ConformalForecaster, Path],
+) -> None:
+    _model, path = saved_wrapper
+    record = json.loads(path.read_text(encoding="utf-8"))
+    assert record["model"] == "conformal"
+    assert record["format_version"] == 2
+    assert record["state"]["inner"]["model"] == "naive"
+    assert set(record["state"]["scores"]) == {str(step) for step in range(1, 8)}
+    # The timeline block is the wrapper's own forecast origin, which the
+    # registry-backed serve reads to place the forecast on the calendar.
+    assert "timeline" in record
+
+
+def test_round_trip_restores_point_intervals_and_diagnostics(
+    saved_wrapper: tuple[ConformalForecaster, Path],
+) -> None:
+    original, path = saved_wrapper
+    restored = load_model(path)
+    assert isinstance(restored, ConformalForecaster)
+    assert restored.horizon == original.horizon
+    np.testing.assert_array_equal(restored.predict(), original.predict())
+    for level in (0.8, 0.9):
+        lower, upper = original.predict_interval(level)
+        rl, ru = restored.predict_interval(level)
+        np.testing.assert_array_equal(rl, lower)
+        np.testing.assert_array_equal(ru, upper)
+    assert restored.calibrator.diagnose() == original.calibrator.diagnose()
+
+
+def test_to_dict_before_fit_raises(tmp_path: Path) -> None:
+    model = ConformalForecaster(Naive(horizon=3))
+    with pytest.raises(TrackingError, match="not fitted"):
+        model.to_dict()
+
+
+def test_to_dict_refuses_a_non_serializable_inner(
+    synthetic_close: pd.Series,
+) -> None:
+    model = ConformalForecaster(_OpaqueForecaster(horizon=2), initial_train=120, step=60)
+    model.fit(synthetic_close)
+    with pytest.raises(TrackingError, match="does not support JSON"):
+        model.to_dict()
+
+
+def test_from_dict_rejects_an_unknown_inner_model(
+    saved_wrapper: tuple[ConformalForecaster, Path],
+) -> None:
+    _original, path = saved_wrapper
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["state"]["inner"]["model"] = "ghost"
+    with pytest.raises(TrackingError, match="which the catalog does not list"):
+        ConformalForecaster.from_dict({"config": record["config"], "state": record["state"]})
+
+
+def test_from_dict_rejects_a_horizon_mismatch(
+    saved_wrapper: tuple[ConformalForecaster, Path],
+) -> None:
+    _original, path = saved_wrapper
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["config"]["horizon"] = 9
+    with pytest.raises(TrackingError, match="horizon"):
+        ConformalForecaster.from_dict({"config": record["config"], "state": record["state"]})
+
+
+def test_from_dict_rejects_an_incomplete_score_map(
+    saved_wrapper: tuple[ConformalForecaster, Path],
+) -> None:
+    _original, path = saved_wrapper
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["state"]["scores"].pop("7")
+    with pytest.raises(TrackingError, match="cover horizon steps"):
+        ConformalForecaster.from_dict({"config": record["config"], "state": record["state"]})

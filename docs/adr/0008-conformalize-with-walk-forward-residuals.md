@@ -4,7 +4,11 @@
 
 Accepted (post-roadmap work; shipped in v0.16.0 — see
 `src/forecastforge/evaluation/conformal.py`, `src/forecastforge/models/conformal.py`,
-and [docs/intervals.md](../intervals.md))
+and [docs/intervals.md](../intervals.md)). Amended in v0.17.0: the wrapper
+serialization recorded below as "rejected for now" shipped — the fitted
+state (the inner model's record plus the calibration scores) round-trips
+through the registry serialization, and a registered wrapper serves its
+intervals with the level and calibration coverage quoted in the response.
 
 ## Context
 
@@ -77,10 +81,11 @@ per-model implementations.
   numbers, not hidden behind them.
 
 Rejected for now, recorded for later: block-conformal variants that restore
-exchangeability (EnbPI, adaptive conformal inference), and wrapper
-serialization (the fitted state is score arrays; JSON-shaping them is
-mechanical but unproven, and `supports_serialization` stays False until it
-is tested).
+exchangeability (EnbPI, adaptive conformal inference). Wrapper serialization
+was also recorded here as unproven; it shipped in v0.17.0 — the fitted state
+is the score arrays, JSON-shaping them proved to be exactly the mechanical
+step predicted, and the registry-backed serve now delivers the intervals
+with their provenance.
 
 ## Consequences
 

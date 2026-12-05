@@ -15,9 +15,21 @@ place a served model's forecast on the calendar. Version 1 records
 absent, and the serving layer refuses such an artifact with an explicit
 "re-save and re-register" message instead of guessing a cadence.
 
+The flat catalog is not the whole dispatch: the conformal wrapper
+(:class:`~forecastforge.models.conformal.ConformalForecaster`, ADR 0008)
+serializes too — its fitted state is the calibration score arrays, and
+the inner model's own record is nested inside the state. It is resolved
+through a dedicated wrapper map rather than the shared model catalog,
+because the catalog's ``build`` contract (merged constructor params)
+has no meaning for a wrapper whose first argument is another forecaster
+— and keeping it out means the benchmarks, the CLI model lists, and the
+stateless serving surface stay exactly as they are.
+
 The optional estimator-backed models (ETS, ARIMA, LightGBM) do not
 support the JSON round trip; :func:`save_model` refuses them with a
-clear error rather than writing a degraded record.
+clear error rather than writing a degraded record. The wrapper refuses
+them as its inner model for the same reason: a conformal record around
+an unrestorable state would itself be unrestorable.
 """
 
 from __future__ import annotations
@@ -66,12 +78,26 @@ class SerializableForecaster(Protocol):
         ...
 
 
+def _wrapper_catalog() -> dict[str, type[SerializableForecaster]]:
+    """The wrapper models the JSON round trip supports, beyond the flat catalog.
+
+    The import is local on purpose: the wrapper pulls the evaluation
+    stack (its fitted state comes from the backtester), and this module
+    must stay importable from every consumer that only touches
+    baselines. A future wrapper that round-trips joins this map.
+    """
+    from forecastforge.models.conformal import ConformalForecaster  # noqa: PLC0415
+
+    return {"conformal": cast("type[SerializableForecaster]", ConformalForecaster)}
+
+
 def save_model(model: Forecaster, path: Path) -> dict[str, Any]:
     """Serialize a fitted model to a JSON file.
 
     Args:
-        model: A fitted model whose class supports serialization (the
-            baselines do; the optional models raise).
+        model: A fitted model whose class supports serialization — the
+            dependency-free baselines and the conformal wrapper do; the
+            optional estimator-backed models raise.
         path: Destination file. Parent directories are created.
 
     Returns:
@@ -89,7 +115,7 @@ def save_model(model: Forecaster, path: Path) -> dict[str, Any]:
             "the dependency-free baselines do"
         )
     name = type(model).name
-    if name not in model_catalog():
+    if name not in model_catalog() and name not in _wrapper_catalog():
         raise TrackingError(f"model {name!r} is not in the shared catalog")
     serializable = cast("SerializableForecaster", model)
     record: dict[str, Any] = {
@@ -131,9 +157,12 @@ def load_model(path: Path) -> Forecaster:
         raise TrackingError(f"{path} carries an unsupported model format version")
     name = record.get("model")
     catalog = model_catalog()
-    if name not in catalog:
+    if name in catalog:
+        builder_class = cast("type[SerializableForecaster]", catalog[name].build)
+    elif name in _wrapper_catalog():
+        builder_class = _wrapper_catalog()[name]
+    else:
         raise TrackingError(f"{path} names model {name!r}, which the catalog does not list")
-    builder_class = cast("type[SerializableForecaster]", catalog[name].build)
     if not getattr(builder_class, "supports_serialization", False):
         raise TrackingError(f"model {name!r} does not support JSON restoration")
     try:

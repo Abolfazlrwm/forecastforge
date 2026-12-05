@@ -5,6 +5,11 @@ HTTP surface: fit, track, pin, register, promote — then serve. Every
 response quotes the pointer it served from, the artifact is re-hashed
 against both pins on every serve, a drifted or missing artifact is
 refused loudly, and the forecast continues the artifact's own timeline.
+
+A registered conformal model (ADR 0008) extends the same path with its
+prediction intervals: the served bands are the pinned artifact's own,
+quoted with the level and the calibration coverage they answer at — the
+last field pair is the reason the wrapper serialization exists.
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import forecastforge
-from forecastforge.models import SeasonalNaive
+from forecastforge.models import ConformalForecaster, Naive, SeasonalNaive
 from forecastforge.registry import ModelRegistry, load_model, save_model
 from forecastforge.serving.app import _route_label, create_app
 from forecastforge.serving.settings import ServingSettings
@@ -295,3 +300,101 @@ def test_route_labels_stay_bounded(fixture: RegistryFixture) -> None:
     assert _route_label("/v1/registry/demo-drift/forecast") == "registry"
     assert _route_label("/v1/forecast") == "forecast"
     assert _route_label("/nowhere") == "other"
+
+
+# -- a registered conformal model serves its intervals (ADR 0008 + 0006) -----
+
+
+class ConformalFixture:
+    """A run store plus registry with one registered conformal artifact."""
+
+    def __init__(self, store_root: Path, registry_root: Path, series: pd.Series) -> None:
+        self.store_root = store_root
+        self.registry_root = registry_root
+        self.run_store = RunStore(store_root)
+        self.registry = ModelRegistry(registry_root)
+        model = ConformalForecaster(Naive(horizon=5), initial_train=30, step=1)
+        model.fit(series)
+        self.diagnose = model.calibrator.diagnose()
+        run = self.run_store.start_run("conformal", params={"model": "conformal"})
+        staged = run.directory.parent.parent / f"staged-{run.run_id}.json"
+        save_model(model, staged)
+        run.log_artifact(staged, name="model.json")
+        run.finish()
+        self.registry.register(
+            "conformal-demo", run.run_id, "model.json", store_root=self.store_root
+        )
+        self.artifact_path = self.store_root / run.run_id / "artifacts" / "model.json"
+
+
+@pytest.fixture
+def conformal_fixture(series: pd.Series, tmp_path: Path) -> ConformalFixture:
+    return ConformalFixture(tmp_path / "mlruns", tmp_path / "mlregistry", series)
+
+
+@pytest.fixture
+def conformal_client(conformal_fixture: ConformalFixture) -> TestClient:
+    settings = ServingSettings(
+        registry_root=conformal_fixture.registry_root,
+        run_store=conformal_fixture.store_root,
+    )
+    return TestClient(create_app(settings))
+
+
+def test_a_registered_conformal_model_serves_intervals(
+    conformal_client: TestClient, conformal_fixture: ConformalFixture
+) -> None:
+    """The response carries the bands and the provenance that audits them."""
+    response = conformal_client.post("/v1/registry/conformal-demo/forecast", json={})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["model"] == "conformal-demo"
+    assert body["horizon"] == 5
+    assert body["intervals"] is not None
+    assert len(body["intervals"]) == 5
+    assert body["interval_level"] == pytest.approx(conformal_fixture.diagnose["level"])
+    assert body["interval_coverage"] == pytest.approx(
+        conformal_fixture.diagnose["calibration_coverage"]
+    )
+
+
+def test_the_served_intervals_are_the_artifacts_own(
+    conformal_client: TestClient, conformal_fixture: ConformalFixture
+) -> None:
+    """The bounds come from the pinned scores, reproducible from the bytes."""
+    response = conformal_client.post("/v1/registry/conformal-demo/forecast", json={})
+    body = response.json()
+    values = [row["value"] for row in body["forecast"]]
+    stamps = pd.DatetimeIndex(pd.to_datetime([row["timestamp"] for row in body["forecast"]]))
+    served_lower = [row["lower"] for row in body["intervals"]]
+    served_upper = [row["upper"] for row in body["intervals"]]
+
+    assert conformal_fixture.artifact_path is not None
+    direct = load_model(conformal_fixture.artifact_path)
+    lower, upper = direct.predict_interval()
+    np.testing.assert_allclose(served_lower, lower)
+    np.testing.assert_allclose(served_upper, upper)
+    # The stamps continue the artifact's own timeline, as every serve does.
+    timeline = direct._timeline_record()
+    assert timeline is not None
+    expected = pd.date_range(
+        start=pd.Timestamp(timeline["last"]), periods=direct.horizon + 1, freq=timeline["freq"]
+    )[1:]
+    assert list(stamps) == list(expected)
+    # The bands bracket the served point forecast.
+    assert all(
+        low <= value <= high
+        for low, value, high in zip(served_lower, values, served_upper, strict=True)
+    )
+
+
+def test_a_point_forecast_artifact_serves_no_interval_provenance(
+    client: TestClient,
+) -> None:
+    """The baseline registry fixture has no intervals: all three fields unset."""
+    response = client.post("/v1/registry/demo-drift/forecast", json={})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["intervals"] is None
+    assert body["interval_level"] is None
+    assert body["interval_coverage"] is None

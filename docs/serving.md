@@ -101,9 +101,22 @@ on the timeline the artifact publishes:
   "horizon": 5,
   "forecast": [
     {"timestamp": "2026-12-04T00:00:00Z", "value": 453.9}
-  ]
+  ],
+  "intervals": null,
+  "interval_level": null,
+  "interval_coverage": null
 }
 ```
+
+A registered **conformal model** (ADR 0008) answers with the three
+interval fields populated: `intervals` carries one band per horizon step,
+`interval_level` the coverage level the bounds answer at, and
+`interval_coverage` the calibration-set coverage `k / n` behind that
+level — the exchangeability caveat made machine-readable, since the
+conformal guarantee is approximate on autocorrelated series. The bands
+are the pinned artifact's own: they come from the calibration scores the
+digest pins, so the interval a client sees is reproducible from the
+bytes the registry verifies, exactly like the point forecast.
 
 The design keeps the trust story airtight:
 
@@ -128,9 +141,20 @@ The design keeps the trust story airtight:
   verification + predict — the honest per-serve cost) join the scrape;
   `/v1/health` reports `"registry": {"configured": …, "models": …}`.
 
-Register only serialization-capable baselines for serving: the optional
+Register only serialization-capable models for serving: the optional
 estimator-backed models (ETS, ARIMA, LightGBM) do not serialize, and a
 registration pointing at one answers HTTP 503 naming the constraint.
+The conformal wrapper does serialize — its fitted state is the
+calibration scores, with the inner model's own record nested in the
+artifact ([intervals](intervals.md#serialization-the-fitted-wrapper-as-a-registry-artifact))
+— so a registered wrapper serves both the point forecast and its
+intervals, but its inner model must be one of the baselines for the
+record to exist at all.
+
+The stateless surface stays point-forecast-only by design: a conformal
+fit per request would run an entire walk-forward backtest inside an
+HTTP handler, and calibration belongs to a pinned artifact — the
+registry surface is where intervals live.
 
 ## Validation and error mapping
 
