@@ -35,7 +35,7 @@ non-functional:
 - A deterministic synthetic data engine, a leakage-safe feature pipeline,
   seven forecasting models (four offline baselines, ETS, ARIMA, LightGBM),
   and a walk-forward backtester with an explicit gap control.
-- Strict typing end to end: `mypy --strict` over 69 source files, honest
+- Strict typing end to end: `mypy --strict` over 72 source files, honest
   annotations (`ModuleType`, `lightgbm.Booster`, `NDArray[np.float64]`).
 - Experiment tracking (ADR 0004): a file-backed, digest-pinned run store
   in `forecastforge.tracking` — parameters, metrics, tags, data
@@ -72,6 +72,23 @@ non-functional:
   and a level beyond it raises rather than publish a number the math
   does not support. The exchangeability caveat is stated where the
   numbers are read, not hidden.
+- Proper scoring rules (0.19.0): `forecastforge.evaluation.scoring` gives
+  the conformal surface the evaluation toolkit the probabilistic-
+  forecasting literature treats as standard, as pure array-in/array-out
+  functions — `pinball_loss` (the M4/M5 quantile metric, with the
+  `rho_tau` convention stated in the docstring), `interval_score`
+  (Gneiting & Raftery 2007, the Winkler functional: a calibrated band
+  scores its width, a miss pays `2/alpha` times its distance beyond the
+  edge), `crps_from_quantiles` (twice the pinball loss trapezoid-
+  integrated over the probability scale, exact for piecewise-linear
+  quantile functions, guarded against unsorted, out-of-range, or
+  single-level grids), and `coverage_breakdown` (coverage split into its
+  two failure directions, because one percentage cannot say which tail
+  failed). Every rule is tested against hand-computed literal values,
+  including the CRPS closed forms for the degenerate and uniform
+  predictive distributions, and the docs section works the seed-3
+  numbers: level-0.8 bands score 9.506 against a mean width of 8.975,
+  the 0.531 difference being the `2/alpha` price of exactly two misses.
 - Webhook alert delivery (ADR 0007): `forecastforge.monitoring.routing`
   ships `WebhookSink` — one generic, stdlib-only HTTP sink that POSTs
   the alerts' JSON anywhere a webhook works. Delivery never raises: the
@@ -243,7 +260,7 @@ these sizes and would page nightly about once a year on unchanged data.
 
 ### Quality assurance
 
-- 821 collected tests (799 before this release; the block-calibration surface adds 22), run on Python 3.12 and 3.13, over 71 typed source modules
+- 876 collected tests (821 before this release; the scoring surface adds 55), run on Python 3.12 and 3.13, over 72 typed source modules
   checked with `mypy --strict`.
 - A **full suite with all extras** job installs `.[dev,models,viz,serving]` and runs
   the entire suite, so import-time interactions between heavyweight
@@ -254,7 +271,7 @@ these sizes and would page nightly about once a year on unchanged data.
   validated on every push.
 - Coverage is enforced, not just measured: an 85% `fail_under` gate has
   run since the bootstrap, and the all-extras leg — the only one that
-  measures the whole source tree — now publishes its 98% total as a
+  measures the whole source tree — now publishes its 96% total as a
   self-hosted badge.
 - The benchmark smoke, wheel-import check, the CLI and serving API
   image smokes, CodeQL, and pip-audit run as push-time gates; the
@@ -286,15 +303,18 @@ these sizes and would page nightly about once a year on unchanged data.
 | `v0.16.0` | uncertainty quantification ships: split-conformal prediction intervals calibrated on the walk-forward backtester's own residuals — the contract's reserved `predict_interval` implemented once for every model through a wrapper (ADR 0008), finite-sample-corrected per-step widths, a strict attainability guard at the `n/(n+1)` ceiling, calibration-coverage diagnostics that keep the exchangeability caveat visible — plus the OpenSSF Scorecard workflow and its public badge, and the stale CHANGELOG link block repaired |
 | `v0.17.0` | the uncertainty boundary's last deliberately-open item closes: the conformal wrapper serializes — the inner model's record and the per-step calibration scores round-trip through the registry serialization, digest-stable for the pins — so a fitted wrapper can be pinned, registered, and served like any baseline, and a registered conformal model now serves its prediction intervals over the registry-backed API with `interval_level` and `interval_coverage` quoting the honest numbers next to the bounds (ADR 0008 amended); the flat catalog, the benchmarks, and the stateless surface deliberately unchanged |
 | `v0.18.0` | the exchangeability caveat gets its fix: block calibration (ADR 0009) — complete blocks of consecutive calibration folds become the exchangeable units, each scored by its maximum absolute residual, and the same finite-sample conformal quantile runs over the block scores; on the acceptance fixture split conformal measures ~0.83 against a nominal 0.90 and `b=3` measures ~0.91 on the same origins at ~23% wider bands, one counting argument, no randomness, no mutable state, and the serialization plus registry-served interval provenance carry it unchanged |
+| `v0.19.0` | the intervals get scored, not just trusted: the proper scoring rules ship in `forecastforge.evaluation.scoring` — pinball loss (the M4/M5 quantile metric), the interval/Winkler score of Gneiting & Raftery 2007 (a calibrated band scores its width, a miss pays `2/alpha` times its distance beyond the edge), CRPS approximated from a quantile grid by trapezoid-integrating twice the pinball loss, and the two-tail coverage breakdown — every rule tested against hand-computed literals including the degenerate and uniform CRPS closed forms, plus the scoped `uv.lock` fix that makes `make typecheck` work in the locked dev environment again |
 
-`0.18.0` is live on PyPI; its wheel and sdist SHA-256 digests
-(`391e7b37…`, `d9a8bac6…`) are byte-identical to the `SHA256SUMS`
+`0.19.0` is live on PyPI; its wheel and sdist SHA-256 digests
+(`4528f362…`, `09efb47f…`) are byte-identical to the `SHA256SUMS`
 attached to the GitHub Release, and the PyPI simple index publishes both
 artifacts through Trusted Publisher. The chain has now carried `v0.4.0`
-through `v0.18.0` — seventeen releases — without manual intervention. The
+through `v0.19.0` — eighteen releases — without manual intervention. The
 released wheel was installed into a fresh venv from PyPI and exercised
-the new surface end to end: a block-calibrated wrapper serialized,
-restored, and answered the identical interval bounds.
+the new surface end to end: the four scoring rules returned their
+hand-computed literals (pinball 1.8, interval score 64, degenerate CRPS
+4, the tail-split breakdown), and the distribution rebuilt from the clean
+tag hashed identically to the published artifacts.
 
 `0.17.0` added one gate story, recorded for what it teaches: the release
 commit went red on CI's format check — not on code, but on the fenced
@@ -384,15 +404,15 @@ package.
 
 | Claim | Evidence |
 | --- | --- |
-| CI green | 19 of 19 checks on the release commit `af6173c` — CI on both interpreters, the locked leg, the all-extras leg, the serving-image and registry smokes, the benchmark smoke, CodeQL, pip-audit, the Scorecard analysis, the pages deploy, the coverage-badge update, the Release build, and the PyPI publish — every workflow green on its first attempt |
-| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.18.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and the simple index carries both artifacts through Trusted Publisher |
-| Checksum integrity | PyPI digests `391e7b37…` (wheel) and `d9a8bac6…` (sdist) match the release `SHA256SUMS` exactly — verified against the JSON API, the downloaded `SHA256SUMS` asset, and locally recomputed digests of both downloaded files |
-| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version`; the released `0.18.0` wheel was additionally installed into a fresh venv from PyPI and exercised end to end — a block-calibrated `ConformalForecaster` serialized, restored, and answered the identical interval bounds, reporting version `0.18.0` |
-| Full-environment behaviour | the all-extras job runs all 821 collected tests with statsmodels, lightgbm, matplotlib, and fastapi installed |
+| CI green | 19 of 19 checks on the release commit `89ba9cc` — CI on both interpreters, the locked leg, the all-extras leg, the serving-image and registry smokes, the benchmark smoke, CodeQL, pip-audit, the Scorecard analysis, the pages deploy, the coverage-badge update, the Release build, and the PyPI publish — every workflow green on its first attempt |
+| PyPI publication | `https://pypi.org/pypi/forecastforge/json` lists `0.19.0` with wheel and sdist, classifier `Development Status :: 4 - Beta`, and the simple index carries both artifacts through Trusted Publisher |
+| Checksum integrity | PyPI digests `4528f362…` (wheel) and `09efb47f…` (sdist) match the release `SHA256SUMS` exactly — verified against the JSON API, the downloaded `SHA256SUMS` asset, locally recomputed digests of both downloaded files, and a rebuild from the clean tag that hashed identically |
+| Wheel layout | CI installs the built wheel into a clean venv, imports it, and runs `forecastforge --version`; the released `0.19.0` wheel was additionally installed into a fresh venv from PyPI and exercised end to end — the four scoring rules answered their hand-computed literals (pinball 1.8, interval score 64, degenerate CRPS 4), reporting version `0.19.0` |
+| Full-environment behaviour | the all-extras job runs all 876 collected tests with statsmodels, lightgbm, matplotlib, and fastapi installed |
 | Docs build | `mkdocs build --strict` fails on any broken link; the strict build is green, and the deployed site was fetched after the release to confirm the performance page, its figure, and the ADR pages live at their URLs (HTTP 200) |
 | Benchmark honesty | both published tables report naive as the tie-winner and explain why; the market report additionally pins its data frames by SHA-256 |
 | Coverage badge | `badges/coverage.json` on main, generated from the all-extras leg's coverage XML and rendered by shields.io (96% at this release); the 85% gate sits beneath it |
-| Locked resolution | `uv sync --locked` installs the committed `uv.lock` in a pristine environment and the whole suite runs against it on every push; during `v0.6.1` it caught a version bump made without a re-lock, and `v0.7.0` adopted the fix — the re-lock now ships inside the release commit; at `0.12.0` the leg also revealed it had been silently drifting to the runner's newest interpreter, and now pins Python 3.12; at `0.16.0` the leg stayed green through an upstream deprecation that broke the unlocked legs — the lock is the environment the suite is tested against, and it held |
+| Locked resolution | `uv sync --locked` installs the committed `uv.lock` in a pristine environment and the whole suite runs against it on every push; during `v0.6.1` it caught a version bump made without a re-lock, and `v0.7.0` adopted the fix — the re-lock now ships inside the release commit; at `0.12.0` the leg also revealed it had been silently drifting to the runner's newest interpreter, and now pins Python 3.12; at `0.16.0` the leg stayed green through an upstream deprecation that broke the unlocked legs — the lock is the environment the suite is tested against, and it held; at `0.19.0` the reverse lesson landed: the lock's `pandas-stubs 3.1.0` broke `make typecheck` locally while CI's pip-installed leg stayed green, and one scoped `uv lock --upgrade-package pandas-stubs` closed the divergence inside the release commit |
 
 ## 5. External requirements (owner-side)
 
@@ -467,7 +487,15 @@ package.
   conformal inference stay rejected with recorded reasons (no random
   state, no mutable level behind a pinned artifact); the acceptance
   fixture's residuals remain autocorrelated, so block exchangeability is
-  a defended approximation, not a theorem.
+  a defended approximation, not a theorem. Since `0.19.0` the bands are
+  also scored, not just trusted: the proper scoring rules
+  (`forecastforge.evaluation.scoring` — pinball, interval/Winkler, CRPS
+  from a quantile grid) and the two-tail coverage breakdown rank bands by
+  sharpness at equal coverage, so the lazy-band hiding spot coverage
+  alone affords is closed; each rule is a pure function over plain
+  arrays, tested against hand-computed literals and the CRPS closed
+  forms, and scores anything that emits bounds — the calibrator, its
+  registry artifact, or a third-party forecaster.
 - **Coverage breadth.** Coverage is gated at 85% and the badge reports
   the whole-tree total that only the all-extras leg can measure; the
   core-only legs skip it so their import-interaction signal stays clean.
@@ -487,5 +515,5 @@ package.
 | Release engineering | A | tag → GitHub Release → PyPI, OIDC, checksums verified |
 | Deployment | A | two real images (CLI and serving API) smoke-tested in CI — the latter over real HTTP, including the registry-backed surface with a tampered-artifact refusal — plus the scheduled monitoring job |
 | Tracking | A | digest-pinned run store (ADR 0004) and model registry (ADR 0005): frozen records, stage pointers, byte-level verification, `runs`/`registry`/`--track` CLI |
-| Quality assurance | A | 821 collected tests (799 → 821; the block-calibration surface carries 22 of the new items), two interpreters, all-extras and locked legs; coverage gated at 85% and badged; the interval surface's serialization refusals and both coverage numbers are tested as firmly as its round trip |
-| **Overall** | **A** | production-ready for its declared scope — offline evaluation, stateless and registry-backed serving with its deployment path, scheduled batch monitoring over synthetic and served data with webhook delivery, digest-pinned experiment tracking with a model registry, performance measured (not claimed) on both synthetic and real-market data, and uncertainty quantification whose exchangeability caveat now has a measured fix shipped inside the same interface, its guarantee stated with its limits rather than assumed — the serving, monitoring, and uncertainty boundaries are closed, and all nine roadmap phases, including the showcase phase, are completed |
+| Quality assurance | A | 876 collected tests (821 → 876; the scoring surface carries 55 of the new items), two interpreters, all-extras and locked legs; coverage gated at 85% and badged; the scoring rules are tested against hand-computed literals and the CRPS closed forms, and the interval surface's serialization refusals and both coverage numbers are tested as firmly as its round trip |
+| **Overall** | **A** | production-ready for its declared scope — offline evaluation, stateless and registry-backed serving with its deployment path, scheduled batch monitoring over synthetic and served data with webhook delivery, digest-pinned experiment tracking with a model registry, performance measured (not claimed) on both synthetic and real-market data, and uncertainty quantification whose exchangeability caveat has a measured fix shipped inside the same interface and whose bands are now ranked by proper scoring rules rather than trusted on coverage alone — the serving, monitoring, and uncertainty boundaries are closed, and all nine roadmap phases, including the showcase phase, are completed |
