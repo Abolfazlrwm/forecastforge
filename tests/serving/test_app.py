@@ -417,16 +417,21 @@ def test_settings_reject_a_non_positive_body_limit() -> None:
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc and ru_maxrss")
 def test_metrics_report_current_and_peak_resident_memory(client: TestClient) -> None:
-    """Current RSS comes from /proc, the high-water mark from ru_maxrss."""
+    """Current RSS comes from /proc, the high-water mark from ru_maxrss.
+
+    No ordering between the two is asserted: Linux updates the high-water
+    mark lazily, so a scrape can read it slightly below the current RSS.
+    """
     text = client.get("/metrics").text
+    assert "# TYPE ff_process_rss_bytes gauge" in text
+    assert "# TYPE ff_process_peak_rss_bytes gauge" in text
     values = {
         line.split(" ", 1)[0]: float(line.rsplit(" ", 1)[1])
         for line in text.splitlines()
         if line.startswith(("ff_process_rss_bytes ", "ff_process_peak_rss_bytes "))
     }
     assert values["ff_process_rss_bytes"] > 0
-    # The peak can never be below the current footprint.
-    assert values["ff_process_peak_rss_bytes"] >= values["ff_process_rss_bytes"]
+    assert values["ff_process_peak_rss_bytes"] > 0
 
 
 def test_resident_memory_is_omitted_where_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:

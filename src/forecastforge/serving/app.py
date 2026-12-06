@@ -887,7 +887,9 @@ def _peak_resident_memory_bytes() -> int | None:
 
     ``ru_maxrss`` is a high-water mark, not the current footprint, so it
     is published under its own metric. Its unit is platform-dependent:
-    bytes on macOS, KiB on Linux and the BSDs.
+    bytes on macOS, KiB on Linux and the BSDs. Linux updates the mark
+    lazily, so a scrape can read it slightly below the current RSS; read
+    it as a trend, not as an exact bound on the other gauge.
     """
     if sys.platform == "win32":
         return None
