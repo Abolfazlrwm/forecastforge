@@ -5,6 +5,97 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-06
+
+A security and robustness release for the serving API and the registry,
+from a fresh audit of the shipped HTTP surface. Every defect below was
+reproduced against `0.19.0` before it was fixed, and each fix carries a
+regression test that fails on the old code.
+
+### Security
+
+- **`model_params` pass a serving parameter policy.** The stateless
+  `POST /v1/forecast` route handed caller-supplied `model_params` straight
+  to model constructors. That included LightGBM's `extra_params`, which
+  the library forwards verbatim to `lightgbm.train` — native parameters
+  that name files on the server among them — and unbounded cost knobs
+  (`num_boost_round`, ARIMA orders, seasonal state counts) on an
+  unauthenticated route. The new `forecastforge.serving.params` module
+  allowlists each model's servable parameters with types and bounds;
+  anything else is HTTP 422 naming the parameter and what is accepted.
+  Library callers constructing models directly are unaffected.
+- **Request-body size limit.** Uvicorn imposes no body limit and the row
+  cap ran only after pydantic had decoded the whole payload. A pure-ASGI
+  middleware now enforces `FORECASTFORGE_SERVING_MAX_BODY_BYTES`
+  (default 32 MiB) before any JSON is decoded — from `Content-Length`
+  when declared, on the streamed bytes otherwise — answering HTTP 413.
+- **Registry lookups are confined to the registry root.**
+  `ModelRegistry.show` / `load` / `promote` validated the model name only
+  at registration, so `GET /v1/registry/{name}` resolved `..` (and, on
+  Windows, backslash paths) outside the root. Names are now validated on
+  every lookup; an invalid name is HTTP 404.
+- **Registry-backed serving restores exactly the verified bytes.** The
+  serve path re-hashed the artifact and then re-read the file to
+  deserialize it, so the bytes served were not guaranteed to be the bytes
+  verified — contradicting the documented "never drifts between audit and
+  serve" guarantee. The artifact is now hashed once and restored from that
+  same buffer through the new `forecastforge.registry.model_from_json`; a
+  swap between the reads is refused as drifted (HTTP 500).
+
+### Fixed
+
+- Fractional or boolean integer hyperparameters (`season=2.5`,
+  `window=2.5`, `horizon=True`, ...) passed the constructors' `<= 0`
+  checks and crashed later inside `fit` / `predict` with an unrelated
+  `TypeError` — HTTP 500 through the API. Constructors now reject them
+  with `DataValidationError` (NumPy integers remain accepted).
+- An estimator refusing the history or a parameter combination during the
+  fit (statsmodels' `ValueError`, `LinAlgError`) answered HTTP 500; it is
+  now HTTP 422 naming the model and the estimator's reason.
+- A malformed registry record surfaced as a bare `KeyError`; it is now a
+  `TrackingError` naming the file (HTTP 500 with that message on the
+  listing route), and a stage pointing at an unregistered version is a
+  `TrackingError` rather than a `KeyError`.
+- `ff_process_rss_bytes` published `ru_maxrss` — a peak, not the current
+  footprint, and scaled wrongly on macOS. It now reports current resident
+  memory from `/proc/self/statm`; the high-water mark is published
+  separately as `ff_process_peak_rss_bytes`. The call is platform-guarded,
+  which also makes `mypy --strict` pass on Windows.
+- `RequestLogWriter.append` serializes appends with a lock, so concurrent
+  requests can never interleave a multi-megabyte record into an
+  unparseable line (defensive: not reproduced on the audit machine).
+- The benchmark and scaling reports drew their figures through `pyplot`,
+  which instantiates the platform GUI backend (Tk on a Windows desktop)
+  just to save a PNG and is unsafe off the main thread; on Windows the Tk
+  objects were finalized from another thread and failed unrelated tests
+  under the strict warning policy. Figures are now built with
+  `matplotlib.figure.Figure`, which renders through Agg and holds no
+  global state.
+- A CLI test compared the reported output path with a hard-coded `/`,
+  failing on Windows.
+- The README's runnable `curl` example (and the request example in
+  `docs/serving.md`) asked `seasonal_naive` for a 5-period season over a
+  3-row history and answered HTTP 422; both now use a payload verified to
+  return 200.
+- The changelog's link table had no `[0.19.0]` entry and compared
+  `[Unreleased]` from `v0.18.0`.
+
+### Added
+
+- `GET /v1/models` publishes each model's servable parameters
+  (`parameters`: kind, bounds, choices, nullability), so clients discover
+  the envelope instead of probing it.
+- `FORECASTFORGE_SERVING_MAX_BODY_BYTES` setting (`ServingSettings.max_body_bytes`).
+- `forecastforge.registry.model_from_json` — restore a model from JSON
+  text already in memory.
+
+### Changed
+
+- `POST /v1/forecast` now refuses `model_params` the policy does not list
+  (HTTP 422). Clients that sent LightGBM `extra_params`, or `horizon`
+  inside `model_params` (previously silently ignored), must drop them.
+  This is the only behaviour change for well-formed requests.
+
 ## [0.19.0] - 2026-12-05
 
 Coverage alone cannot rank two interval forecasts — a lazy 90% band and a
@@ -1134,7 +1225,9 @@ community health files.
 - The Makefile and pre-commit config hardcoded a `python3.12` interpreter;
   both now detect the virtualenv interpreter and fall back to `python`.
 
-[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.19.0...v0.20.0
+[0.19.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Abolfazlrwm/forecastforge/compare/v0.15.0...v0.16.0
