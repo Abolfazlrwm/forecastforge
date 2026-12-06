@@ -78,7 +78,12 @@ __all__ = [
     "time_callable",
 ]
 
-_PYPLOT = optional_import("matplotlib.pyplot")
+# Figures are built with matplotlib's object-oriented Figure API, never
+# pyplot: pyplot instantiates the platform's GUI backend (Tk on a Windows
+# desktop) just to save a PNG, registers the figure in global state, and
+# is unsafe off the main thread. A bare Figure renders through Agg on
+# savefig and is garbage-collected like any object.
+_MPL_FIGURE = optional_import("matplotlib.figure")
 
 # The transforms every throughput measurement runs, in pipeline order.
 _PIPELINE: tuple[object, ...] = (
@@ -528,20 +533,20 @@ def save_report(
     directory.mkdir(parents=True, exist_ok=True)
     page = directory / "performance.md"
     page.write_text(render_markdown(result), encoding="utf-8", newline="\n")
-    if not plot or _PYPLOT is None:
+    if not plot or _MPL_FIGURE is None:
         return page, None
     assets = directory / "assets"
     assets.mkdir(exist_ok=True)
     return page, _plot(result, assets / "scaling_report.png")
 
 
-def _pyplot() -> ModuleType:
-    """Return the matplotlib pyplot module or raise the fix-naming error."""
-    if _PYPLOT is None:
+def _require_figure_module() -> ModuleType:
+    """Return the ``matplotlib.figure`` module or raise the fix-naming error."""
+    if _MPL_FIGURE is None:
         raise ImportError(
             'matplotlib is required for the scaling plots. Install with: pip install -e ".[viz]"'
         )
-    return _PYPLOT
+    return _MPL_FIGURE
 
 
 def _plot(result: ScalingResult, path: Path) -> Path:
@@ -554,8 +559,9 @@ def _plot(result: ScalingResult, path: Path) -> Path:
     Returns:
         ``path``, for chaining.
     """
-    plt = _pyplot()
-    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.2), constrained_layout=True)
+    figure_module = _require_figure_module()
+    fig = figure_module.Figure(figsize=(13.5, 4.2), layout="constrained")
+    axes = fig.subplots(1, 3)
 
     rows = [t.rows for t in result.feature_timings]
     ms = [t.ms for t in result.feature_timings]
@@ -585,7 +591,6 @@ def _plot(result: ScalingResult, path: Path) -> Path:
 
     fig.suptitle("ForecastForge scaling — wall-clock medians on synthetic series", fontsize=12)
     fig.savefig(path, dpi=150)
-    plt.close(fig)
     return path
 
 

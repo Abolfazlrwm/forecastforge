@@ -49,6 +49,7 @@ __all__ = [
     "MODEL_FORMAT_VERSION",
     "SUPPORTED_FORMAT_VERSIONS",
     "load_model",
+    "model_from_json",
     "save_model",
 ]
 
@@ -147,14 +148,39 @@ def load_model(path: Path) -> Forecaster:
             format or model, or its class cannot restore the state.
     """
     path = Path(path)
+    return model_from_json(path.read_text(encoding="utf-8"), source=str(path))
+
+
+def model_from_json(text: str, *, source: str = "<memory>") -> Forecaster:
+    """Restore a fitted model from the JSON text :func:`save_model` writes.
+
+    :func:`load_model` reads a file and delegates here. Callers that have
+    already read — and verified — the bytes call this directly, so the
+    model they restore is built from exactly the bytes they checked: the
+    registry-backed serving path hashes an artifact once and deserializes
+    that same buffer, leaving no window for the file to change between
+    the digest check and the restore.
+
+    Args:
+        text: The serialized record.
+        source: Where the text came from, used in error messages.
+
+    Returns:
+        The fitted model.
+
+    Raises:
+        TrackingError: If the text is not a valid record, names an
+            unknown or non-restorable model, or its state cannot be
+            restored.
+    """
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
+        record = json.loads(text)
     except json.JSONDecodeError as error:
-        raise TrackingError(f"{path} is not valid JSON: {error.msg}") from error
+        raise TrackingError(f"{source} is not valid JSON: {error.msg}") from error
     if not isinstance(record, dict) or record.get("format") != MODEL_FORMAT:
-        raise TrackingError(f"{path} does not carry a {MODEL_FORMAT!r} record")
+        raise TrackingError(f"{source} does not carry a {MODEL_FORMAT!r} record")
     if record.get("format_version") not in SUPPORTED_FORMAT_VERSIONS:
-        raise TrackingError(f"{path} carries an unsupported model format version")
+        raise TrackingError(f"{source} carries an unsupported model format version")
     name = record.get("model")
     catalog = model_catalog()
     if name in catalog:
@@ -162,14 +188,14 @@ def load_model(path: Path) -> Forecaster:
     elif name in _wrapper_catalog():
         builder_class = _wrapper_catalog()[name]
     else:
-        raise TrackingError(f"{path} names model {name!r}, which the catalog does not list")
+        raise TrackingError(f"{source} names model {name!r}, which the catalog does not list")
     if not getattr(builder_class, "supports_serialization", False):
         raise TrackingError(f"model {name!r} does not support JSON restoration")
     try:
         model = builder_class.from_dict({"config": record["config"], "state": record["state"]})
     except (KeyError, TypeError, ValueError) as error:
         raise TrackingError(
-            f"{path} carries a {name!r} record that cannot be restored: {error}"
+            f"{source} carries a {name!r} record that cannot be restored: {error}"
         ) from error
     _restore_timeline(model, record.get("timeline"))
     return model

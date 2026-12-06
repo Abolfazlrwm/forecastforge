@@ -125,7 +125,8 @@ class TestGenerate:
         monkeypatch.chdir(tmp_path)
         assert main(["generate", "--symbol", "spy", "--length", "30"]) == 0
         assert (tmp_path / "data/raw/spy.csv").exists()
-        assert "data/raw/spy.csv" in capsys.readouterr().out
+        # The CLI reports the path in the platform's own spelling.
+        assert str(Path("data/raw/spy.csv")) in capsys.readouterr().out
 
     def test_same_seed_writes_identical_bytes(self, tmp_path: Path) -> None:
         first, second = tmp_path / "a.csv", tmp_path / "b.csv"

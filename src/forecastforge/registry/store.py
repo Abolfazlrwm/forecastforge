@@ -161,19 +161,26 @@ class ModelRegistry:
         for directory in sorted(self._root.iterdir()):
             if not (directory / _RECORD_NAME).is_file():
                 continue
-            models.append(RegisteredModel(self._load_record(directory)))
+            models.append(self._view(directory))
         return models
 
     def show(self, name: str) -> RegisteredModel:
         """Load one model's full record.
 
         Raises:
-            TrackingError: If no model is registered under ``name``.
+            TrackingError: If ``name`` is not a valid model name, no
+                model is registered under it, or its record is
+                malformed.
         """
+        # The name becomes a path component under the root. Validating it
+        # on every lookup — not only at registration — is what keeps a
+        # caller-supplied name (the serving API's URL segment) from
+        # resolving ".." or, on Windows, a backslash path outside the root.
+        self._require_name(name)
         directory = self._root / name
         if not (directory / _RECORD_NAME).is_file():
             raise TrackingError(f"no model {name!r} under {self._root}")
-        return RegisteredModel(self._load_record(directory))
+        return self._view(directory)
 
     def load(
         self,
@@ -200,17 +207,19 @@ class ModelRegistry:
         if version is not None and stage is not None:
             raise ValueError("pass either version or stage, not both")
         model = self.show(name)
-        if stage is not None:
-            resolved = model.stage_version(stage)
-            if resolved is None:
-                raise TrackingError(
-                    f"model {name!r} has no {stage} pointer; promote a version first"
-                )
-            return resolved
         try:
+            if stage is not None:
+                resolved = model.stage_version(stage)
+                if resolved is None:
+                    raise TrackingError(
+                        f"model {name!r} has no {stage} pointer; promote a version first"
+                    )
+                return resolved
             return model.version(version)
         except KeyError as error:
-            raise TrackingError(str(error)) from error
+            # A stage pointing at an unregistered version is a broken
+            # record, reported in the registry's own error type.
+            raise TrackingError(str(error.args[0])) from error
 
     def promote(self, name: str, version: int, stage: str) -> ModelVersionRecord:
         """Point a stage at a version.
@@ -345,6 +354,21 @@ class ModelRegistry:
             "stages": {},
             "versions": [],
         }
+
+    def _view(self, directory: Path) -> RegisteredModel:
+        """Load a record and wrap it in its read-only view.
+
+        A record missing a field or carrying a wrongly typed one raises
+        :class:`TrackingError` naming the file, instead of leaking a
+        bare ``KeyError`` from the view's constructor.
+        """
+        record = self._load_record(directory)
+        try:
+            return RegisteredModel(record)
+        except (KeyError, TypeError, ValueError) as error:
+            raise TrackingError(
+                f"{directory / _RECORD_NAME} is malformed: {type(error).__name__}: {error}"
+            ) from error
 
     def _load_record(self, directory: Path) -> dict[str, Any]:
         path = directory / _RECORD_NAME

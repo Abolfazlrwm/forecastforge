@@ -27,6 +27,7 @@ __all__ = [
     "HistoryRow",
     "IntervalRow",
     "ModelDescriptor",
+    "ParameterDescriptor",
     "RegisteredModelDescriptor",
     "RegistryForecastRequest",
     "RegistryForecastResponse",
@@ -122,6 +123,28 @@ class IntervalRow(BaseModel):
     upper: float
 
 
+class ParameterDescriptor(BaseModel):
+    """One parameter a ``POST /v1/forecast`` request may set in ``model_params``.
+
+    The serving API accepts only the parameters each model lists here,
+    each within the stated bounds (see :mod:`forecastforge.serving.params`).
+    """
+
+    kind: str = Field(description="'integer', 'number', 'choice', or 'integer_tuple'.")
+    description: str
+    nullable: bool = Field(description="Whether JSON null is accepted.")
+    minimum: float | None = Field(default=None, description="Lower bound, when bounded.")
+    exclusive_minimum: bool | None = Field(
+        default=None, description="Whether the lower bound itself is refused."
+    )
+    maximum: float | None = Field(default=None, description="Inclusive upper bound.")
+    choices: list[str] | None = Field(default=None, description="Accepted values of a choice.")
+    items: list[list[int]] | None = Field(
+        default=None,
+        description="Inclusive [minimum, maximum] per position of an integer tuple.",
+    )
+
+
 class ModelDescriptor(BaseModel):
     """One servable model, as GET /v1/models reports it."""
 
@@ -130,6 +153,10 @@ class ModelDescriptor(BaseModel):
     requires_features: bool
     supports_intervals: bool
     default_params: dict[str, Any]
+    parameters: dict[str, ParameterDescriptor] = Field(
+        default_factory=dict,
+        description="The model_params this server accepts for the model, with their bounds.",
+    )
 
 
 class RegistryVersionDescriptor(BaseModel):

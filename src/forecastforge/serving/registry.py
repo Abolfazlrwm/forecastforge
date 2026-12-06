@@ -3,8 +3,9 @@
 The ADR 0005 boundary documents the operator's extension this module
 implements: a registered model — a digest-pinned pointer into the run
 store — is served through the API by resolving the pointer, re-hashing
-the pointed-to bytes against both pins, restoring the fitted state with
-:func:`forecastforge.registry.serialization.load_model`, and returning
+the pointed-to bytes against both pins, restoring the fitted state from
+those same bytes with
+:func:`forecastforge.registry.serialization.model_from_json`, and returning
 the model's own forecast. Nothing is copied and nothing is refitted: a
 registry-backed forecast is exactly the artifact's, on the timeline the
 artifact publishes, which is what makes it auditable and reproducible.
@@ -18,6 +19,7 @@ and the response quotes the SHA-256 it served from.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,7 +28,7 @@ import pandas as pd
 from forecastforge.core.errors import TrackingError
 from forecastforge.models.base import Forecaster
 from forecastforge.registry import ModelRegistry, ModelVersionRecord, RegisteredModel
-from forecastforge.registry.serialization import load_model
+from forecastforge.registry.serialization import model_from_json
 from forecastforge.serving.errors import (
     RegistryIntegrityError,
     RegistryNotConfiguredError,
@@ -88,9 +90,17 @@ class RegistryService:
         return self._registry
 
     def list_models(self) -> list[RegisteredModel]:
-        """The registered models, as read-only record views."""
+        """The registered models, as read-only record views.
+
+        Raises:
+            RegistryIntegrityError: A record under the root is unreadable
+                or malformed — the deployment's model supply is broken.
+        """
         registry = self._require_configured()
-        return registry.list_models()
+        try:
+            return registry.list_models()
+        except TrackingError as error:
+            raise RegistryIntegrityError(f"the registry cannot be listed: {error}") from error
 
     def show(self, name: str) -> RegisteredModel:
         """One model's full registry record."""
@@ -143,8 +153,29 @@ class RegistryService:
             )
 
         artifact_path = self._artifact_path(resolved)
+        # Restore from the exact bytes that are hashed here, never from a
+        # second read of the file: verify() above proves the pins agree,
+        # and this re-hash proves the buffer being deserialized is the
+        # pinned one. A swap between the two reads is refused, not served.
         try:
-            model = load_model(artifact_path)
+            payload = artifact_path.read_bytes()
+        except OSError as error:
+            raise RegistryIntegrityError(
+                f"{name} v{resolved.version} passed verification but its artifact "
+                f"could not be read for restore: {error}"
+            ) from error
+        if hashlib.sha256(payload).hexdigest() != resolved.sha256:
+            raise RegistryIntegrityError(
+                f"{name} v{resolved.version} changed between verification and restore "
+                "(verdict: drifted); the serve is refused — re-register the version "
+                "or restore the run's artifact"
+            )
+        try:
+            model = model_from_json(payload.decode("utf-8"), source=str(artifact_path))
+        except UnicodeDecodeError as error:
+            raise RegistryIntegrityError(
+                f"{name} v{resolved.version} is verified but its artifact is not UTF-8 JSON"
+            ) from error
         except TrackingError as error:
             message = str(error)
             if "does not support JSON restoration" in message:

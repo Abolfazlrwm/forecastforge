@@ -71,7 +71,12 @@ __all__ = [
     "save_report",
 ]
 
-_PYPLOT = optional_import("matplotlib.pyplot")
+# Figures are built with matplotlib's object-oriented Figure API, never
+# pyplot: pyplot instantiates the platform's GUI backend (Tk on a Windows
+# desktop) just to save a PNG, registers the figure in global state, and
+# is unsafe off the main thread. A bare Figure renders through Agg on
+# savefig and is garbage-collected like any object.
+_MPL_FIGURE = optional_import("matplotlib.figure")
 
 # The latency grid covers the same models the synthetic scaling report
 # does, in the same catalog order.
@@ -525,19 +530,19 @@ def save_report(
     directory.mkdir(parents=True, exist_ok=True)
     page = directory / "market_performance.md"
     page.write_text(render_markdown(result), encoding="utf-8", newline="\n")
-    if not plot or _PYPLOT is None:
+    if not plot or _MPL_FIGURE is None:
         return page, None
     return page, _plot(result, directory / "market_performance.png")
 
 
-def _pyplot() -> ModuleType:
-    """Return the matplotlib pyplot module or raise the fix-naming error."""
-    if _PYPLOT is None:
+def _require_figure_module() -> ModuleType:
+    """Return the ``matplotlib.figure`` module or raise the fix-naming error."""
+    if _MPL_FIGURE is None:
         raise ImportError(
             "matplotlib is required for the market performance plots. "
             'Install with: pip install -e ".[viz]"'
         )
-    return _PYPLOT
+    return _MPL_FIGURE
 
 
 def _plot(result: MarketScalingResult, path: Path) -> Path:
@@ -550,8 +555,9 @@ def _plot(result: MarketScalingResult, path: Path) -> Path:
     Returns:
         ``path``, for chaining.
     """
-    pyplot = _pyplot()
-    figure, axes = pyplot.subplots(1, 2, figsize=(11.5, 4.2), constrained_layout=True)
+    figure_module = _require_figure_module()
+    figure = figure_module.Figure(figsize=(11.5, 4.2), layout="constrained")
+    axes = figure.subplots(1, 2)
 
     symbols = [timing.symbol for timing in result.timings]
     throughput = [timing.rows_per_second for timing in result.timings]
@@ -599,7 +605,6 @@ def _plot(result: MarketScalingResult, path: Path) -> Path:
         fontsize=12,
     )
     figure.savefig(path, dpi=150)
-    pyplot.close(figure)
     return path
 
 

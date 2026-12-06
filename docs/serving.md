@@ -32,7 +32,7 @@ reports use (`history_sha256`).
 | Route | Purpose |
 | --- | --- |
 | `POST /v1/forecast` | Validate a history payload, fit the named model, return the `horizon`-step point forecast (and intervals where the model supports them). |
-| `GET /v1/models` | List the model identifiers the server can serve, with which optional extra each requires. |
+| `GET /v1/models` | List the model identifiers the server can serve, with which optional extra each requires and the `model_params` it accepts (type and bounds). |
 | `GET /v1/health` | Liveness with package version, the model inventory, and the registry state. |
 | `GET /metrics` | Prometheus-format process and request metrics (pull model). |
 | `GET /v1/registry` | List the registered models and their version pointers (ADR 0006; opt-in). |
@@ -52,8 +52,8 @@ columns when the model requires them:
     {"timestamp": "2026-11-29T00:00:00Z", "close": 453.7}
   ],
   "column": "close",
-  "model": "seasonal_naive",
-  "model_params": {"season": 5},
+  "model": "drift",
+  "model_params": {"window": 2},
   "horizon": 5
 }
 ```
@@ -62,6 +62,31 @@ The response repeats the provenance the request pinned — model, horizon,
 the index the forecast continues from, the history digest — followed by
 the point forecast rows, so a client can audit the answer against its own
 payload without trusting a server-side session.
+
+`model_params` pass the serving **parameter policy**
+(`forecastforge.serving.params`) before any model is built. Only the
+parameters a model lists in `GET /v1/models` are accepted, each with
+its declared type and inside its declared bounds; anything else is
+HTTP 422 naming the parameter and what is accepted:
+
+| Model | Servable `model_params` |
+| --- | --- |
+| `naive` | none |
+| `seasonal_naive` | `season` (integer, ≥ 1) |
+| `moving_average` | `window` (integer, ≥ 1) |
+| `drift` | `window` (integer ≥ 2, or `null` for the whole history) |
+| `ets` | `trend`, `seasonal` (`"add"`, `"mul"`, or `null`); `seasonal_periods` (integer 2–366, or `null`) |
+| `arima` | `order` `[p, d, q]` with p, q ≤ 10 and d ≤ 2; `seasonal_order` `[P, D, Q, s]` with P, Q ≤ 3, D ≤ 1, s ≤ 366 |
+| `lightgbm` | `num_boost_round` (1–1000), `learning_rate` (0 < x ≤ 1), `num_leaves` (2–256), `min_data_in_leaf` (1–10,000), `random_state` |
+
+The upper bounds sit where a value drives per-request cost beyond what
+the history cap already bounds. LightGBM's `extra_params` — forwarded
+verbatim to `lightgbm.train` by the library, file-path parameters
+included — is deliberately not servable, and `horizon` belongs in the
+request's top-level field rather than in `model_params`. Integer
+parameters accept integral floats (`7.0`) but not fractions or
+booleans. The policy is a serving envelope only: library callers
+constructing models directly are unaffected.
 
 Models are constructed through the shared model catalog
 (`forecastforge.models.registry.model_catalog`) — the same catalog the
@@ -165,6 +190,8 @@ cadence. The error mapping is mechanical:
 | Failure | HTTP status |
 | --- | --- |
 | Structural history violations (`DataValidationError`) | 422 |
+| `model_params` outside the parameter policy, or an estimator refusing the history during the fit | 422, naming the parameter or the estimator's reason |
+| Request body larger than `FORECASTFORGE_SERVING_MAX_BODY_BYTES` | 413, before the body is parsed |
 | Unknown model identifier | 404 |
 | Model behind an extra the server does not have installed (`MissingOptionalDependencyError`) | 503, with the extra to install in the message |
 | History longer than the documented maximum | 413, before any fit runs |
@@ -176,17 +203,24 @@ cadence. The error mapping is mechanical:
 
 ## Operational envelope
 
-- **Request limits**: the maximum history length defaults to 100,000 rows
-  and the maximum horizon to 128; both are environment-overridable
+- **Request limits**: the maximum history length defaults to 100,000 rows,
+  the maximum horizon to 128, and the maximum request body to 32 MiB;
+  all are environment-overridable
   (`FORECASTFORGE_SERVING_MAX_HISTORY_ROWS`,
-  `FORECASTFORGE_SERVING_MAX_HORIZON`). Oversize requests fail fast with
-  413 rather than inflating a fit.
+  `FORECASTFORGE_SERVING_MAX_HORIZON`,
+  `FORECASTFORGE_SERVING_MAX_BODY_BYTES`). The body limit is enforced
+  before any JSON is decoded — from `Content-Length` when declared, on
+  the streamed bytes otherwise — so an oversize payload is refused with
+  413 without being buffered; the row cap then bounds the fit itself.
 - **Registry-backed serving** (ADR 0006): off by default;
   `FORECASTFORGE_SERVING_REGISTRY` turns the surface on and
   `FORECASTFORGE_SERVING_RUN_STORE` points verification at a relocated
   run store. Every serve re-hashes the artifact, so the registry root
   and the run store must be readable from the server process — the
-  same volumes the batch registry audits read.
+  same volumes the batch registry audits read. The restored model is
+  deserialized from the very buffer that was hashed, never from a
+  second read of the file, and registry names from the URL are
+  validated before they touch the filesystem (an invalid name is 404).
 - **Fit cost**: baselines are trivial, ETS/ARIMA modest, LightGBM bounded
   but real. The `/metrics` endpoint's `ff_forecast_duration_seconds`
   summary records the observed per-model fit+predict cost instead of
@@ -208,6 +242,9 @@ cadence. The error mapping is mechanical:
   (`X-Request-ID` in/out, wired into `configs/logging.yaml`), and the
   Prometheus-format `/metrics` endpoint is consumed by the monitoring
   design in [ADR 0003](adr/0003-monitor-via-batch-evaluation.md).
+  `ff_process_rss_bytes` is the current resident memory (read from
+  `/proc` on Linux) and `ff_process_peak_rss_bytes` the high-water
+  mark; each is omitted where the platform cannot report it.
 
 ## Security and deployment
 
@@ -218,9 +255,9 @@ Keep the process on a private network or bind it to a trusted local
 interface; for any shared or internet-facing deployment, put an
 authenticated gateway or reverse proxy in front of it and terminate TLS
 there. Apply network access controls, request/time limits, and separate
-access policies for operational routes. The history-size and horizon
-limits bound individual requests; they are not authentication or abuse
-protection.
+access policies for operational routes. The body-size, history-size,
+and horizon limits and the parameter policy bound what one request can
+cost; they are not authentication, rate limiting, or abuse protection.
 
 When `FORECASTFORGE_SERVING_REQUEST_LOG` is enabled, each stateless
 forecast record contains the submitted history rows as well as model

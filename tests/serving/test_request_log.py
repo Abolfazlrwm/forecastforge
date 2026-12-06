@@ -10,6 +10,7 @@ job's audit relies on.
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -150,3 +151,40 @@ def test_frame_from_record_rejects_missing_column(tmp_path: Path) -> None:
     )
     with pytest.raises(DataValidationError, match="carries no rows"):
         frame_from_record(empty)
+
+
+def test_concurrent_appends_keep_one_record_per_line(tmp_path: Path) -> None:
+    """Records from concurrent request threads never interleave.
+
+    The forecast route runs on a thread pool and a record with a long
+    history is megabytes of JSON; the writer serializes appends so every
+    line stays a complete record.
+    """
+    writer = RequestLogWriter(tmp_path / "served.jsonl")
+    rows = [
+        {"timestamp": f"2025-01-01T00:00:{i % 60:02d}", "close": float(i)} for i in range(5_000)
+    ]
+    threads_count = 8
+    per_thread = 4
+
+    def worker(number: int) -> None:
+        for _ in range(per_thread):
+            writer.append(
+                ServedRequest(
+                    ts="2026-01-01T00:00:00+00:00",
+                    model="naive",
+                    horizon=1,
+                    column="close",
+                    history_sha256=f"{number:064d}",
+                    rows=rows,
+                )
+            )
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(threads_count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    records = list(read_request_log(writer.path))
+    assert len(records) == threads_count * per_thread
+    assert all(len(record.rows) == len(rows) for record in records)

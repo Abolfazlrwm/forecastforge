@@ -25,6 +25,12 @@ class ServingSettings(BaseSettings):
         max_horizon: The longest horizon a request may ask for; beyond it
             the request is rejected with HTTP 422. Bounds the response and
             keeps the documented per-model latency budgets meaningful.
+        max_body_bytes: The largest request body the server reads, in
+            bytes. Enforced before the JSON is parsed — from the
+            ``Content-Length`` header when present and on the streamed
+            bytes otherwise — so an oversize payload is refused with HTTP
+            413 without being buffered or decoded. The default (32 MiB)
+            leaves headroom over a maximum-length history with covariates.
         request_id_header: The header callers use to propagate a
             correlation ID (ADR 0003).
         request_log_path: When set, every successfully served
@@ -48,6 +54,7 @@ class ServingSettings(BaseSettings):
     Environment override:
         ``FORECASTFORGE_SERVING_MAX_HISTORY_ROWS``,
         ``FORECASTFORGE_SERVING_MAX_HORIZON``,
+        ``FORECASTFORGE_SERVING_MAX_BODY_BYTES``,
         ``FORECASTFORGE_SERVING_REQUEST_ID_HEADER``,
         ``FORECASTFORGE_SERVING_REQUEST_LOG``,
         ``FORECASTFORGE_SERVING_REGISTRY``, and
@@ -69,6 +76,7 @@ class ServingSettings(BaseSettings):
 
     max_history_rows: int = 100_000
     max_horizon: int = 128
+    max_body_bytes: int = 32 * 1024 * 1024
     request_id_header: str = "X-Request-ID"
     request_log_path: Path | None = None
     # The registry fields are aliased explicitly: the documented names in
@@ -90,6 +98,8 @@ class ServingSettings(BaseSettings):
             raise ValueError(f"max_history_rows must be positive, got {self.max_history_rows}")
         if self.max_horizon <= 0:
             raise ValueError(f"max_horizon must be positive, got {self.max_horizon}")
+        if self.max_body_bytes <= 0:
+            raise ValueError(f"max_body_bytes must be positive, got {self.max_body_bytes}")
         if not self.request_id_header:
             raise ValueError("request_id_header must be a non-empty header name")
         return self

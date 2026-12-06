@@ -42,6 +42,7 @@ from numpy.typing import NDArray
 
 from forecastforge.config._optional import optional_import
 from forecastforge.core.errors import DataValidationError, MissingOptionalDependencyError
+from forecastforge.models._validation import require_int
 from forecastforge.models.base import Forecaster
 
 if TYPE_CHECKING:
@@ -131,14 +132,11 @@ class LightGBMForecaster(Forecaster):
     ) -> None:
         super().__init__(horizon=horizon)
         _require_lightgbm()
-        if num_boost_round <= 0:
-            raise DataValidationError(f"num_boost_round must be positive, got {num_boost_round}")
-        if learning_rate <= 0:
+        num_boost_round = require_int("num_boost_round", num_boost_round, minimum=1)
+        num_leaves = require_int("num_leaves", num_leaves, minimum=2)
+        min_data_in_leaf = require_int("min_data_in_leaf", min_data_in_leaf, minimum=1)
+        if isinstance(learning_rate, bool) or learning_rate <= 0:
             raise DataValidationError(f"learning_rate must be positive, got {learning_rate}")
-        if num_leaves <= 1:
-            raise DataValidationError(f"num_leaves must be at least 2, got {num_leaves}")
-        if min_data_in_leaf <= 0:
-            raise DataValidationError(f"min_data_in_leaf must be positive, got {min_data_in_leaf}")
         self.num_boost_round = num_boost_round
         self.learning_rate = learning_rate
         self.num_leaves = num_leaves

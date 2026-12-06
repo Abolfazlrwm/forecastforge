@@ -59,7 +59,7 @@ from forecastforge.evaluation.benchmark import (
     _feature_matrix,
     _format,
     _models_for,
-    _require_pyplot,
+    _require_figure_module,
 )
 from forecastforge.evaluation.metrics import mae
 from forecastforge.schemas.time_series import TimeSeries
@@ -487,12 +487,13 @@ def _plot(result: MarketBenchmarkResult, symbol: str, path: Path) -> Path:
     Returns:
         ``path``, for chaining.
     """
-    pyplot = _require_pyplot()
+    figure_module = _require_figure_module()
     summary = result.summary()
     models = list(result.models)
     positions = np.arange(len(models), dtype="float64")
 
-    figure, axes = pyplot.subplots(1, 2, figsize=(12.0, 4.8), constrained_layout=True)
+    figure = figure_module.Figure(figsize=(12.0, 4.8), layout="constrained")
+    axes = figure.subplots(1, 2)
 
     left = axes[0]
     left.bar(
@@ -540,7 +541,6 @@ def _plot(result: MarketBenchmarkResult, symbol: str, path: Path) -> Path:
         fontsize=12,
     )
     figure.savefig(path, dpi=150)
-    pyplot.close(figure)
     return path
 
 

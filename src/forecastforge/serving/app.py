@@ -32,9 +32,12 @@ Routes:
 from __future__ import annotations
 
 import logging
+import os
+import sys
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
@@ -42,8 +45,8 @@ import pandas as pd
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import PlainTextResponse
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.status import HTTP_413_CONTENT_TOO_LARGE
-from starlette.types import ASGIApp
+from starlette.status import HTTP_400_BAD_REQUEST, HTTP_413_CONTENT_TOO_LARGE
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from forecastforge import __version__
 from forecastforge.core.errors import (
@@ -66,6 +69,7 @@ from forecastforge.serving.errors import (
     UnknownModelError,
 )
 from forecastforge.serving.metrics import default_registry
+from forecastforge.serving.params import describe_parameters, validate_model_params
 from forecastforge.serving.registry import RegistryService
 from forecastforge.serving.request_log import RequestLogWriter, ServedRequest
 from forecastforge.serving.schemas import (
@@ -74,6 +78,7 @@ from forecastforge.serving.schemas import (
     ForecastRow,
     IntervalRow,
     ModelDescriptor,
+    ParameterDescriptor,
     RegisteredModelDescriptor,
     RegistryForecastRequest,
     RegistryForecastResponse,
@@ -89,7 +94,8 @@ _METRIC_HELP = {
     "ff_http_requests_total": "HTTP requests handled by the serving API.",
     "ff_http_request_duration_seconds": "Per-request handling duration.",
     "ff_process_uptime_seconds": "Seconds since the serving process started.",
-    "ff_process_rss_bytes": "Resident memory of the serving process.",
+    "ff_process_rss_bytes": "Current resident memory of the serving process.",
+    "ff_process_peak_rss_bytes": "Peak resident memory of the serving process.",
     "ff_forecasts_total": "Forecasts produced, by model.",
     "ff_forecast_duration_seconds": "Forecast fit+predict duration, by model.",
     "ff_registry_forecasts_total": "Registry-backed forecasts served, by registered model.",
@@ -302,6 +308,133 @@ class _MetricsMiddleware(BaseHTTPMiddleware):
         return response
 
 
+class _BodySizeLimitMiddleware:
+    """Refuse request bodies above ``max_bytes`` before they are parsed.
+
+    The row cap in :class:`~forecastforge.serving.settings.ServingSettings`
+    is checked after pydantic has decoded the whole payload, and uvicorn
+    itself imposes no body limit, so without this layer a single request
+    could make a worker buffer and decode an arbitrarily large JSON body.
+    A declared ``Content-Length`` above the limit is refused immediately;
+    otherwise the body is read here, counted as it streams, and refused
+    the moment it crosses the limit. Both answer HTTP 413.
+
+    A body inside the limit is replayed to the application as one
+    message. FastAPI buffers the whole body before parsing it anyway, so
+    reading it here costs no extra memory, and it keeps the refusal in
+    this layer: an exception raised from inside the route's body read
+    would be rewritten by FastAPI into a generic HTTP 400.
+    """
+
+    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+        self._app = app
+        self._max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        declared = _declared_length(scope)
+        if declared == -1:
+            await _plain_response(send, HTTP_400_BAD_REQUEST, "invalid Content-Length header")
+            return
+        if declared is not None and declared > self._max_bytes:
+            await _plain_response(send, HTTP_413_CONTENT_TOO_LARGE, self._message(declared))
+            return
+
+        chunks: list[bytes] = []
+        received = 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            received += len(chunk)
+            if received > self._max_bytes:
+                await _plain_response(send, HTTP_413_CONTENT_TOO_LARGE, self._message(None))
+                return
+            chunks.append(chunk)
+            if not message.get("more_body", False):
+                break
+
+        body = b"".join(chunks)
+        replayed = False
+
+        async def replay() -> Message:
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            # After the body, defer to the server: it reports the disconnect.
+            return await receive()
+
+        await self._app(scope, replay, send)
+
+    def _message(self, declared: int | None) -> str:
+        size = f"{declared} bytes" if declared is not None else "larger than the limit"
+        return (
+            f"request body is {size}; the documented maximum is {self._max_bytes} bytes "
+            "(FORECASTFORGE_SERVING_MAX_BODY_BYTES)"
+        )
+
+
+def _declared_length(scope: Scope) -> int | None:
+    """The request's ``Content-Length``; ``None`` when absent, -1 when malformed."""
+    for key, value in scope.get("headers", []):
+        if key == b"content-length":
+            try:
+                length = int(value)
+            except ValueError:
+                return -1
+            return length if length >= 0 else -1
+    return None
+
+
+async def _plain_response(send: Send, status: int, text: str) -> None:
+    """Send a complete ``text/plain`` response straight to the ASGI server."""
+    body = text.encode("utf-8")
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"text/plain; charset=utf-8"),
+                (b"content-length", str(len(body)).encode("ascii")),
+                (b"connection", b"close"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+def _fit_and_predict(
+    model: str,
+    forecaster: Forecaster,
+    history: pd.Series,
+    features: pd.DataFrame | None,
+) -> np.ndarray[Any, np.dtype[np.float64]]:
+    """Fit on the caller's history and predict, mapping fit failures to 422.
+
+    The library's own contract violations already arrive as
+    :class:`DataValidationError`. An estimator that rejects the history
+    or the parameter combination — statsmodels refusing a seasonal order
+    with a zero period, a singular design matrix — raises a plain
+    ``ValueError`` (``LinAlgError`` is one) from inside the fit; that is
+    the caller's input failing, so it answers HTTP 422 naming the model
+    and the estimator's reason instead of an opaque 500.
+    """
+    try:
+        forecaster.fit(history, features=features)
+        return forecaster.predict()
+    except DataValidationError:
+        raise
+    except ValueError as error:
+        logger.warning("fit of %s refused the request: %s: %s", model, type(error).__name__, error)
+        raise DataValidationError(
+            f"model '{model}' could not be fitted on this history: {error}"
+        ) from error
+
+
 def _record_request(
     application: FastAPI,
     request: ForecastRequest,
@@ -411,6 +544,12 @@ def _build_forecaster(request: ForecastRequest, spec: ModelSpec) -> Forecaster:
     :class:`MissingOptionalDependencyError` (HTTP 503, with the extra to
     install); invalid ``model_params`` surface as
     :class:`DataValidationError` (HTTP 422).
+
+    ``model_params`` pass the serving parameter policy
+    (:mod:`forecastforge.serving.params`) before any constructor sees
+    them: only the parameters the policy lists for the model, each inside
+    its bounds — an unauthenticated body never reaches a constructor
+    keyword the policy has not vetted.
     """
     if request.model not in model_catalog():
         raise UnknownModelError(
@@ -418,7 +557,7 @@ def _build_forecaster(request: ForecastRequest, spec: ModelSpec) -> Forecaster:
             f"{', '.join(sorted(model_catalog()))}"
         )
     params = dict(spec.default_params)
-    params.update(request.model_params)
+    params.update(validate_model_params(request.model, request.model_params))
     params["horizon"] = request.horizon
     try:
         return spec.build(**params)
@@ -516,13 +655,12 @@ def _mount_observability_routes(application: FastAPI) -> None:
             help_text=_METRIC_HELP["ff_process_uptime_seconds"],
             value=time.monotonic() - _STARTED_AT,
         )
-        rss = _resident_memory_bytes()
-        if rss is not None:
-            default_registry.set(
-                "ff_process_rss_bytes",
-                help_text=_METRIC_HELP["ff_process_rss_bytes"],
-                value=float(rss),
-            )
+        for metric, reading in (
+            ("ff_process_rss_bytes", _resident_memory_bytes()),
+            ("ff_process_peak_rss_bytes", _peak_resident_memory_bytes()),
+        ):
+            if reading is not None:
+                default_registry.set(metric, help_text=_METRIC_HELP[metric], value=float(reading))
         default_registry.set(
             "ff_build_info",
             help_text=_METRIC_HELP["ff_build_info"],
@@ -553,6 +691,9 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
         ),
         version=__version__,
     )
+    # Added first, so it runs innermost of the three: an oversize body is
+    # still counted by the metrics and answered with the correlation ID.
+    application.add_middleware(_BodySizeLimitMiddleware, max_bytes=resolved.max_body_bytes)
     application.add_middleware(_CorrelationMiddleware, header=resolved.request_id_header)
     application.add_middleware(_MetricsMiddleware)
     # Opt-in served-request recording (ADR 0003's data plumbing): None by
@@ -599,11 +740,10 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
         forecaster = _build_forecaster(request, spec)
         history = time_series.target_series
         started = time.perf_counter()
-        if spec.requires_features:
-            forecaster.fit(history, features=time_series.frame[list(time_series.covariates)])
-        else:
-            forecaster.fit(history)
-        values = forecaster.predict()
+        features = (
+            time_series.frame[list(time_series.covariates)] if spec.requires_features else None
+        )
+        values = _fit_and_predict(request.model, forecaster, history, features)
         elapsed = time.perf_counter() - started
         default_registry.inc(
             "ff_forecasts_total",
@@ -655,6 +795,10 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
                 requires_features=spec.requires_features,
                 supports_intervals=spec.supports_intervals,
                 default_params=dict(spec.default_params),
+                parameters={
+                    name: ParameterDescriptor(**rule)
+                    for name, rule in describe_parameters(spec.name).items()
+                },
             )
             for spec in model_catalog().values()
         ]
@@ -722,18 +866,40 @@ def _interval_provenance(model: Forecaster) -> tuple[float | None, float | None]
 
 
 def _resident_memory_bytes() -> int | None:
-    """Return the process RSS, or ``None`` where the platform cannot."""
-    try:
-        # Platform-dependent module: kept lazy so the package imports on
-        # platforms without it (the metric is simply omitted there).
-        import resource  # noqa: PLC0415
+    """Return the process's current RSS, or ``None`` where it is not readable.
 
-        # ru_maxrss is KiB on Linux and bytes on macOS; the serving docs
-        # say which platform the deployment runs on, and Linux containers
-        # are the ADR's deployment shape.
-        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) * 1024
-    except Exception:  # pragma: no cover - platform-dependent
+    Read from ``/proc/self/statm`` (resident pages times the page size),
+    which Linux — the ADR's container deployment shape — always provides.
+    Elsewhere the metric is omitted rather than approximated.
+    """
+    if sys.platform == "win32":
         return None
+    try:
+        fields = Path("/proc/self/statm").read_text(encoding="ascii").split()
+        page_size = int(os.sysconf("SC_PAGE_SIZE"))
+        return int(fields[1]) * page_size
+    except (OSError, ValueError, IndexError, AttributeError):
+        return None
+
+
+def _peak_resident_memory_bytes() -> int | None:
+    """Return the process's peak RSS (``ru_maxrss``), or ``None`` on Windows.
+
+    ``ru_maxrss`` is a high-water mark, not the current footprint, so it
+    is published under its own metric. Its unit is platform-dependent:
+    bytes on macOS, KiB on Linux and the BSDs. Linux updates the mark
+    lazily, so a scrape can read it slightly below the current RSS; read
+    it as a trend, not as an exact bound on the other gauge.
+    """
+    if sys.platform == "win32":
+        return None
+    # Platform-dependent module: imported lazily so the package imports on
+    # platforms without it; the platform check above keeps type checking
+    # honest on Windows too.
+    import resource  # noqa: PLC0415
+
+    peak = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    return peak if sys.platform == "darwin" else peak * 1024
 
 
 #: The application uvicorn runs by default.

@@ -7,6 +7,8 @@ implementation.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -132,3 +134,34 @@ def test_seasonal_naive_is_not_flat_across_a_season() -> None:
     # Two observations, season 2: the two steps copy different observations.
     values = SeasonalNaive(season=2, horizon=2).fit(_series([1.0, 3.0])).predict()
     np.testing.assert_array_equal(values, [1.0, 3.0])
+
+
+# -- integer hyperparameters are checked at construction ----------------------
+
+
+@pytest.mark.parametrize(
+    ("build", "fragment"),
+    [
+        # Regression: a fractional season passed the `<= 0` check and failed
+        # inside predict with "list indices must be integers".
+        (lambda: SeasonalNaive(season=2.5), "season must be an integer"),
+        (lambda: SeasonalNaive(season=True), "season must be an integer"),
+        (lambda: MovingAverage(window=2.5), "window must be an integer"),
+        (lambda: Drift(window=3.0), "window must be an integer"),
+        (lambda: Naive(horizon=2.5), "horizon must be an integer"),
+        (lambda: Naive(horizon=False), "horizon must be an integer"),
+    ],
+)
+def test_non_integer_hyperparameters_are_rejected(
+    build: Callable[[], Forecaster], fragment: str
+) -> None:
+    with pytest.raises(DataValidationError, match=fragment):
+        build()
+
+
+def test_numpy_integers_are_accepted_and_stored_as_int() -> None:
+    model = SeasonalNaive(season=np.int64(5), horizon=np.int32(3))
+    assert type(model.season) is int
+    assert type(model.horizon) is int
+    assert model.season == 5
+    assert model.horizon == 3

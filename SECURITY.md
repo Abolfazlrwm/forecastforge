@@ -57,7 +57,12 @@ container images and monitoring integrations. The API currently has **no
 built-in authentication or authorization**: treat every route (including
 `/v1/registry`, `/metrics`, and the interactive API docs) as publicly
 reachable unless your deployment prevents it. Do not expose the service
-directly to untrusted networks. Put it behind an authenticated gateway or
+directly to untrusted networks. Within that boundary the API bounds
+what a single request can cost — a request-body size limit enforced
+before parsing, history-length and horizon caps, and an allowlist with
+bounds for caller-supplied `model_params` (LightGBM's native
+`extra_params` are never accepted over HTTP) — but these are not a
+substitute for authentication or rate limiting. Put it behind an authenticated gateway or
 reverse proxy, terminate TLS there, apply request/time limits, and restrict
 access to operational endpoints.
 

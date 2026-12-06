@@ -24,6 +24,7 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from forecastforge.core.errors import DataValidationError
+from forecastforge.models._validation import require_int
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from pandas.tseries.offsets import BaseOffset
@@ -59,9 +60,7 @@ class Forecaster(ABC):
     supports_serialization: ClassVar[bool] = False
 
     def __init__(self, *, horizon: int = 1) -> None:
-        if horizon <= 0:
-            raise DataValidationError(f"horizon must be positive, got {horizon}")
-        self.horizon = horizon
+        self.horizon = require_int("horizon", horizon, minimum=1)
         self._fitted = False
         # The forecast origin, recorded by fit(): the timeline a serialized
         # artifact publishes so a served model can name the stamps its

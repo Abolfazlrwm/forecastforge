@@ -297,3 +297,65 @@ class TestSerializationFlag:
         restored = Naive.from_dict(original.to_dict())
         assert restored._fitted is True
         assert (restored.predict() == original.predict()).all()
+
+
+class TestLookupHardening:
+    """Lookups validate the name and the record, not only registration."""
+
+    @pytest.mark.parametrize("name", ["..", "../registry", "..\\outside", "Upper", ""])
+    def test_invalid_names_are_refused_on_every_lookup(
+        self, roots: tuple[Path, Path], name: str
+    ) -> None:
+        _, registry_root = roots
+        registry = ModelRegistry(registry_root)
+        with pytest.raises(TrackingError, match="is invalid"):
+            registry.show(name)
+        with pytest.raises(TrackingError, match="is invalid"):
+            registry.load(name)
+        with pytest.raises(TrackingError, match="is invalid"):
+            registry.promote(name, 1, "production")
+
+    def test_dot_dot_cannot_read_a_record_above_the_root(self, tmp_path: Path) -> None:
+        """Regression: show('..') used to load <root>/../model.json."""
+        registry_root = tmp_path / "inner" / "registry"
+        registry_root.mkdir(parents=True)
+        outside = {
+            "registry_version": 1,
+            "name": "outside",
+            "created_utc": "2026-01-01T00:00:00+00:00",
+            "latest_version": 0,
+            "stages": {},
+            "versions": [],
+        }
+        (tmp_path / "inner" / "model.json").write_text(json.dumps(outside), encoding="utf-8")
+        with pytest.raises(TrackingError, match="is invalid"):
+            ModelRegistry(registry_root).show("..")
+
+    def test_malformed_record_raises_tracking_error_naming_the_file(
+        self, roots: tuple[Path, Path]
+    ) -> None:
+        _, registry_root = roots
+        directory = registry_root / "broken"
+        directory.mkdir(parents=True)
+        (directory / "model.json").write_text(
+            json.dumps({"registry_version": 1, "name": "broken"}), encoding="utf-8"
+        )
+        registry = ModelRegistry(registry_root)
+        with pytest.raises(TrackingError, match=r"model\.json is malformed: KeyError"):
+            registry.show("broken")
+        with pytest.raises(TrackingError, match="is malformed"):
+            registry.list_models()
+
+    def test_stage_pointing_at_a_missing_version_is_a_tracking_error(
+        self, roots: tuple[Path, Path], seeded_run: tuple[RunStore, str]
+    ) -> None:
+        store_root, registry_root = roots
+        _, run_id = seeded_run
+        registry = ModelRegistry(registry_root)
+        registry.register("spy-drift", run_id, "model.json", store_root=store_root)
+        path = registry_root / "spy-drift" / "model.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["stages"] = {"production": 9}
+        path.write_text(json.dumps(record), encoding="utf-8")
+        with pytest.raises(TrackingError, match="has no version 9"):
+            registry.load("spy-drift", stage="production")
