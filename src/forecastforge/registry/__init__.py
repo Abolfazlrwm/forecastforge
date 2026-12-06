@@ -35,6 +35,7 @@ from forecastforge.registry.serialization import (
     MODEL_FORMAT,
     MODEL_FORMAT_VERSION,
     load_model,
+    model_from_json,
     save_model,
 )
 from forecastforge.registry.store import DEFAULT_REGISTRY_ROOT, ModelRegistry, Verification
@@ -50,5 +51,6 @@ __all__ = [
     "RegisteredModel",
     "Verification",
     "load_model",
+    "model_from_json",
     "save_model",
 ]

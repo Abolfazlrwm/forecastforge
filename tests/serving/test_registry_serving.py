@@ -437,3 +437,50 @@ def test_a_registered_block_conformal_model_serves_its_intervals(
     assert fixture.diagnose["block"] == 2
     assert fixture.diagnose["n_blocks"] == 13
     assert fixture.diagnose["calibration_coverage"] == pytest.approx(1.0)
+
+
+def test_artifact_swapped_after_verification_is_refused(
+    client: TestClient, fixture: RegistryFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: restore used to re-read the file after verify() hashed it.
+
+    The swap is staged inside verify() itself — the verdict comes back
+    ``verified`` and the bytes change immediately afterwards — so the
+    serve must notice that the buffer it would deserialize is not the
+    pinned one.
+    """
+    original_verify = ModelRegistry.verify
+    assert fixture.artifact_path is not None
+    artifact_path = fixture.artifact_path
+
+    def verify_then_swap(self: ModelRegistry, *args: object, **kwargs: object) -> object:
+        verification = original_verify(self, *args, **kwargs)  # type: ignore[arg-type]
+        record = json.loads(artifact_path.read_text(encoding="utf-8"))
+        record["state"]["values"] = [0.0] * len(record["state"]["values"])
+        artifact_path.write_text(json.dumps(record), encoding="utf-8")
+        return verification
+
+    monkeypatch.setattr(ModelRegistry, "verify", verify_then_swap)
+    response = client.post("/v1/registry/demo-drift/forecast", json={})
+    assert response.status_code == 500
+    assert "changed between verification and restore" in response.text
+
+
+@pytest.mark.parametrize("name", ["%2E%2E", "Demo-Drift", "..%5Coutside"])
+def test_invalid_registry_names_are_404(client: TestClient, name: str) -> None:
+    """A URL segment that is not a valid model name never reaches the filesystem."""
+    assert client.get(f"/v1/registry/{name}").status_code == 404
+    assert client.post(f"/v1/registry/{name}/forecast", json={}).status_code == 404
+
+
+def test_malformed_record_makes_the_listing_a_500_naming_the_file(
+    client: TestClient, fixture: RegistryFixture
+) -> None:
+    broken = fixture.registry_root / "broken"
+    broken.mkdir()
+    (broken / "model.json").write_text(
+        json.dumps({"registry_version": 1, "name": "broken"}), encoding="utf-8"
+    )
+    response = client.get("/v1/registry")
+    assert response.status_code == 500
+    assert "is malformed" in response.text
