@@ -22,6 +22,7 @@ behind the ``serving`` extra.
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -79,11 +80,21 @@ class RequestLogWriter:
     log path is configured; it appends and flushes per record so a
     crash loses at most the request being served, and the file stays
     readable by a concurrently running monitoring job.
+
+    Appends are serialized by a per-writer lock. The synchronous forecast
+    route runs on a thread pool, and a record carrying a long history is
+    megabytes of JSON: neither Python's buffered text layer nor every
+    filesystem promises that one ``write`` of that size lands as a single
+    uninterrupted append, so two concurrent requests could otherwise
+    interleave into a line no reader can parse. The lock makes one line
+    per record a guarantee within the process; separate processes should
+    log to separate files.
     """
 
     def __init__(self, path: Path) -> None:
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
 
     @property
     def path(self) -> Path:
@@ -104,7 +115,7 @@ class RequestLogWriter:
             "rows": record.rows,
         }
         line = json.dumps(payload, separators=(",", ":"), allow_nan=False)
-        with self._path.open("a", encoding="utf-8") as handle:
+        with self._lock, self._path.open("a", encoding="utf-8") as handle:
             handle.write(line + "\n")
             handle.flush()
 
