@@ -16,6 +16,7 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from forecastforge.core.errors import DataValidationError
+from forecastforge.models._validation import require_int
 from forecastforge.models.base import Forecaster
 
 __all__ = ["Drift", "MovingAverage", "Naive", "SeasonalNaive"]
@@ -77,9 +78,7 @@ class SeasonalNaive(Forecaster):
 
     def __init__(self, *, season: int = 5, horizon: int = 1) -> None:
         super().__init__(horizon=horizon)
-        if season <= 0:
-            raise DataValidationError(f"season must be positive, got {season}")
-        self.season = season
+        self.season = require_int("season", season, minimum=1)
 
     def _fit(self, series: pd.Series, features: pd.DataFrame | None) -> None:
         """Store the history, which must span at least one season."""
@@ -145,9 +144,7 @@ class MovingAverage(Forecaster):
 
     def __init__(self, *, window: int = 20, horizon: int = 1) -> None:
         super().__init__(horizon=horizon)
-        if window <= 0:
-            raise DataValidationError(f"window must be positive, got {window}")
-        self.window = window
+        self.window = require_int("window", window, minimum=1)
 
     def _fit(self, series: pd.Series, features: pd.DataFrame | None) -> None:
         """Average the trailing window."""
@@ -200,9 +197,7 @@ class Drift(Forecaster):
 
     def __init__(self, *, window: int | None = None, horizon: int = 1) -> None:
         super().__init__(horizon=horizon)
-        if window is not None and window <= 1:
-            raise DataValidationError(f"window must be at least 2, got {window}")
-        self.window = window
+        self.window = None if window is None else require_int("window", window, minimum=2)
 
     def _fit(self, series: pd.Series, features: pd.DataFrame | None) -> None:
         """Estimate the per-period slope."""

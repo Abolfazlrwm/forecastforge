@@ -23,6 +23,7 @@ from numpy.typing import NDArray
 
 from forecastforge.config._optional import optional_import
 from forecastforge.core.errors import DataValidationError, MissingOptionalDependencyError
+from forecastforge.models._validation import require_int
 from forecastforge.models.base import Forecaster
 
 __all__ = ["ARIMAForecaster", "ETSForecaster", "statsmodels_available"]
@@ -82,7 +83,7 @@ def _validate_order(order: tuple[int, ...], *, terms: int, name: str) -> None:
     """
     if len(order) != terms:
         raise DataValidationError(f"{name} must have {terms} terms, got {len(order)}")
-    if any(not isinstance(term, int) or term < 0 for term in order):
+    if any(isinstance(term, bool) or not isinstance(term, int) or term < 0 for term in order):
         raise DataValidationError(f"{name} terms must be non-negative integers, got {order}")
 
 
@@ -125,11 +126,13 @@ class ETSForecaster(Forecaster):
                 "seasonal and seasonal_periods must be set together; "
                 f"got seasonal={seasonal!r}, seasonal_periods={seasonal_periods!r}"
             )
-        if seasonal_periods is not None and seasonal_periods <= 0:
-            raise DataValidationError(f"seasonal_periods must be positive, got {seasonal_periods}")
         self.trend = trend
         self.seasonal = seasonal
-        self.seasonal_periods = seasonal_periods
+        self.seasonal_periods = (
+            None
+            if seasonal_periods is None
+            else require_int("seasonal_periods", seasonal_periods, minimum=1)
+        )
         self._result: Any = None
 
     def _fit(self, series: pd.Series, features: pd.DataFrame | None) -> None:
@@ -186,8 +189,10 @@ class ARIMAForecaster(Forecaster):
         _require(_ARIMA, model=type(self).__name__, dependency="statsmodels")
         _validate_order(order, terms=_MIN_ORDER_TERMS, name="order")
         _validate_order(seasonal_order, terms=_SEASONAL_ORDER_TERMS, name="seasonal_order")
-        self.order = order
-        self.seasonal_order = seasonal_order
+        # Stored as tuples whatever sequence arrived, so a JSON list (the
+        # serving API's shape) and a literal tuple build the same model.
+        self.order = tuple(order)
+        self.seasonal_order = tuple(seasonal_order)
         self._result: Any = None
 
     def _fit(self, series: pd.Series, features: pd.DataFrame | None) -> None:
