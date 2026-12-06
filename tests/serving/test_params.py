@@ -107,9 +107,9 @@ def test_integer_tuple_rule_coerces_lists_to_tuples() -> None:
     ("order", "fragment"),
     [
         ([1, 1], "must have 3 terms"),
-        ([11, 0, 0], r"order\[0\] must be between 0 and 10"),
-        ([1, 3, 0], r"order\[1\] must be between 0 and 2"),
-        ([1, True, 0], r"order\[1\] must be an integer, got bool"),
+        ([11, 0, 0], r"order\[0\] for 'arima' must be between 0 and 10"),
+        ([1, 3, 0], r"order\[1\] for 'arima' must be between 0 and 2"),
+        ([1, True, 0], r"order\[1\] for 'arima' must be an integer, got bool"),
         ("110", "must be a list of 3 integers"),
     ],
 )
