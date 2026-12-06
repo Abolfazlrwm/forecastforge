@@ -163,6 +163,25 @@ published results, and the workflow itself is a supply-chain check subject
 (`keyless-OIDC` auth, `persist-credentials: false`, top-level
 `read-all`).
 
+#### The 0.20.0 serving audit
+
+A later pass re-audited the serving API as an attacker-facing surface
+rather than a library wrapper. Four security findings, each reproduced
+on `0.19.0` before the fix and each pinned by a regression test that
+fails on the old code:
+
+| Finding on `0.19.0` | Reproduction | Fix |
+| --- | --- | --- |
+| `model_params` reached constructors unfiltered, LightGBM `extra_params` forwarded verbatim to `lightgbm.train` | `extra_params` with a file-path parameter answered 200 | `forecastforge.serving.params` allowlist with types and bounds; 422 otherwise; published by `GET /v1/models` |
+| No request-body limit; the row cap ran after full JSON decoding | — (design gap) | pure-ASGI limit before parsing, `FORECASTFORGE_SERVING_MAX_BODY_BYTES` |
+| Registry names unvalidated on lookup | `ModelRegistry.show("..")` parsed `<root>/../model.json` | name validated on every lookup; 404 over HTTP |
+| Verified artifact re-read from disk before restore | artifact swapped after `verify()` was served | hash one buffer, restore that buffer (`model_from_json`) |
+
+Robustness findings fixed in the same release: `season=2.5` and
+`window=2.5` answered 500 (crash inside predict), statsmodels refusals
+answered 500, malformed registry records leaked `KeyError`, and the
+README's runnable `curl` example answered 422.
+
 ### Performance and benchmarking
 
 `forecastforge.evaluation.benchmark` produces a reproducible, honest
@@ -303,6 +322,7 @@ these sizes and would page nightly about once a year on unchanged data.
 | `v0.16.0` | uncertainty quantification ships: split-conformal prediction intervals calibrated on the walk-forward backtester's own residuals — the contract's reserved `predict_interval` implemented once for every model through a wrapper (ADR 0008), finite-sample-corrected per-step widths, a strict attainability guard at the `n/(n+1)` ceiling, calibration-coverage diagnostics that keep the exchangeability caveat visible — plus the OpenSSF Scorecard workflow and its public badge, and the stale CHANGELOG link block repaired |
 | `v0.17.0` | the uncertainty boundary's last deliberately-open item closes: the conformal wrapper serializes — the inner model's record and the per-step calibration scores round-trip through the registry serialization, digest-stable for the pins — so a fitted wrapper can be pinned, registered, and served like any baseline, and a registered conformal model now serves its prediction intervals over the registry-backed API with `interval_level` and `interval_coverage` quoting the honest numbers next to the bounds (ADR 0008 amended); the flat catalog, the benchmarks, and the stateless surface deliberately unchanged |
 | `v0.18.0` | the exchangeability caveat gets its fix: block calibration (ADR 0009) — complete blocks of consecutive calibration folds become the exchangeable units, each scored by its maximum absolute residual, and the same finite-sample conformal quantile runs over the block scores; on the acceptance fixture split conformal measures ~0.83 against a nominal 0.90 and `b=3` measures ~0.91 on the same origins at ~23% wider bands, one counting argument, no randomness, no mutable state, and the serialization plus registry-served interval provenance carry it unchanged |
+| `v0.20.0` | a fresh audit of the shipped HTTP surface, every finding reproduced against `0.19.0` first: `model_params` pass a per-model allowlist with bounds (LightGBM's verbatim `extra_params` are no longer reachable from an unauthenticated body) and `GET /v1/models` publishes it; request bodies are capped before parsing; registry lookups are confined to the root (`..` resolved outside it); registry-backed serving restores exactly the bytes it hashed (the verify-then-reread window closed); fractional hyperparameters and estimator refusals answer 422 instead of 500; the RSS metric reports current memory, with the peak separate; and the suite and `mypy --strict` pass on Windows |
 | `v0.19.0` | the intervals get scored, not just trusted: the proper scoring rules ship in `forecastforge.evaluation.scoring` — pinball loss (the M4/M5 quantile metric), the interval/Winkler score of Gneiting & Raftery 2007 (a calibrated band scores its width, a miss pays `2/alpha` times its distance beyond the edge), CRPS approximated from a quantile grid by trapezoid-integrating twice the pinball loss, and the two-tail coverage breakdown — every rule tested against hand-computed literals including the degenerate and uniform CRPS closed forms, plus the scoped `uv.lock` fix that makes `make typecheck` work in the locked dev environment again |
 
 `0.19.0` is live on PyPI; its wheel and sdist SHA-256 digests

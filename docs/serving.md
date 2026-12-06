@@ -52,8 +52,8 @@ columns when the model requires them:
     {"timestamp": "2026-11-29T00:00:00Z", "close": 453.7}
   ],
   "column": "close",
-  "model": "seasonal_naive",
-  "model_params": {"season": 5},
+  "model": "drift",
+  "model_params": {"window": 2},
   "horizon": 5
 }
 ```

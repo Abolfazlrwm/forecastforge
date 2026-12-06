@@ -620,8 +620,8 @@ curl -X POST http://127.0.0.1:8000/v1/forecast -H 'Content-Type: application/jso
     {"timestamp": "2025-11-26T00:00:00Z", "close": 451.2}
   ],
   "column": "close",
-  "model": "seasonal_naive",
-  "model_params": {"season": 5},
+  "model": "drift",
+  "model_params": {"window": 3},
   "horizon": 5
 }'
 ```
@@ -630,7 +630,10 @@ The API self-documents at `/docs` (OpenAPI), exposes Prometheus-format
 metrics at `/metrics` (scraped by the batch monitoring design in
 [ADR 0003](docs/adr/0003-monitor-via-batch-evaluation.md)), and maps the
 library's own error hierarchy onto HTTP statuses — malformed history is 422,
-an unknown model is 404, a model whose extra is not installed is 503. The
+an unknown model is 404, a model whose extra is not installed is 503. Each
+model accepts only the `model_params` that `GET /v1/models` lists for it,
+within the published bounds, and request bodies are capped before parsing
+(`FORECASTFORGE_SERVING_MAX_BODY_BYTES`). The
 [monitoring docs](docs/monitoring.md) show the scheduled drift and
 degradation jobs that sit on top.
 
