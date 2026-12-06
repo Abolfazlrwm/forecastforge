@@ -60,7 +60,12 @@ __all__ = [
     "save_report",
 ]
 
-_PYPLOT = optional_import("matplotlib.pyplot")
+# Figures are built with matplotlib's object-oriented Figure API, never
+# pyplot: pyplot instantiates the platform's GUI backend (Tk on a Windows
+# desktop) just to save a PNG, registers the figure in global state, and
+# is unsafe off the main thread. A bare Figure renders through Agg on
+# savefig and is garbage-collected like any object.
+_MPL_FIGURE = optional_import("matplotlib.figure")
 
 # Reported in this order, headline metric first.
 _METRICS = ("mase", "mae", "rmse", "smape", "directional_accuracy")
@@ -382,17 +387,17 @@ def render_markdown(result: BenchmarkResult) -> str:
     return "\n".join([*header, *rows, *footer, verdict, ""])
 
 
-def _require_pyplot() -> ModuleType:
-    """Return ``matplotlib.pyplot``, or explain how to install it.
+def _require_figure_module() -> ModuleType:
+    """Return ``matplotlib.figure``, or explain how to install it.
 
     Raises:
         ImportError: If matplotlib is not installed.
     """
-    if _PYPLOT is None:
+    if _MPL_FIGURE is None:
         raise ImportError(
             'matplotlib is required for the benchmark plots. Install with: pip install -e ".[viz]"'
         )
-    return _PYPLOT
+    return _MPL_FIGURE
 
 
 def _plot(result: BenchmarkResult, path: Path) -> Path:
@@ -405,12 +410,13 @@ def _plot(result: BenchmarkResult, path: Path) -> Path:
     Returns:
         ``path``, for chaining.
     """
-    pyplot = _require_pyplot()
+    figure_module = _require_figure_module()
     summary = result.summary()
     models = list(result.models)
     positions = np.arange(len(models), dtype="float64")
 
-    figure, axes = pyplot.subplots(1, 2, figsize=(12.0, 4.8), constrained_layout=True)
+    figure = figure_module.Figure(figsize=(12.0, 4.8), layout="constrained")
+    axes = figure.subplots(1, 2)
 
     left = axes[0]
     left.bar(
@@ -454,7 +460,6 @@ def _plot(result: BenchmarkResult, path: Path) -> Path:
         fontsize=12,
     )
     figure.savefig(path, dpi=150)
-    pyplot.close(figure)
     return path
 
 
@@ -476,7 +481,7 @@ def save_report(
     # newline="\n" so a rerun on Windows produces the same bytes as one on
     # Linux, otherwise the committed report shows a spurious diff every time.
     table.write_text(render_markdown(result), encoding="utf-8", newline="\n")
-    if not plot or _PYPLOT is None:
+    if not plot or _MPL_FIGURE is None:
         return table, None
     return table, _plot(result, directory / "benchmark_mase.png")
 
