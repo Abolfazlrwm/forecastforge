@@ -15,6 +15,11 @@ serve-time digest verification, and the pinned-state forecast service.
 
 ::: forecastforge.serving.registry
 
+The parameter policy `POST /v1/forecast` applies to `model_params`
+before any model is built, and that `GET /v1/models` publishes:
+
+::: forecastforge.serving.params
+
 The application, its routes, and the error mapping:
 
 ::: forecastforge.serving.app
