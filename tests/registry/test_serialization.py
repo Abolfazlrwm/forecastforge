@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forecastforge.core.errors import TrackingError
+from forecastforge.core.errors import DataValidationError, TrackingError
 from forecastforge.models import ConformalForecaster, Drift, MovingAverage, Naive, SeasonalNaive
 from forecastforge.models.statistical import ETSForecaster
 from forecastforge.registry import load_model, save_model
@@ -304,3 +304,29 @@ def test_conformal_artifact_without_a_timeline_is_refused_by_the_serve_path(
     stripped.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     restored = load_model(stripped)
     assert restored._timeline_record() is None
+
+
+def test_failed_refit_cannot_publish_stale_predictions_under_a_new_origin(tmp_path: Path) -> None:
+    model = MovingAverage(window=5, horizon=2).fit(_series())
+    different_history = pd.Series([10.0, 20.0, 30.0], index=pd.date_range("2030-01-01", periods=3))
+    with pytest.raises(DataValidationError, match="needs at least 5"):
+        model.fit(different_history)
+
+    artifact = tmp_path / "model.json"
+    with pytest.raises(RuntimeError, match="before fit"):
+        model.predict()
+    with pytest.raises(TrackingError, match="not fitted"):
+        save_model(model, artifact)
+    assert not artifact.exists()
+
+    good_history = pd.Series([10.0] * 5, index=pd.date_range("2030-02-01", periods=5))
+    record = save_model(model.fit(good_history), artifact)
+    assert record["timeline"]["last"] == good_history.index[-1].isoformat()
+    np.testing.assert_array_equal(load_model(artifact).predict(), [10.0, 10.0])
+
+
+def test_a_custom_holiday_calendar_is_not_published_as_a_plain_alias(tmp_path: Path) -> None:
+    schedule = pd.offsets.CustomBusinessDay(holidays=["2030-01-07"])
+    index = pd.date_range("2030-01-01", periods=4, freq=schedule)
+    model = Naive().fit(pd.Series([1.0, 2.0, 3.0, 4.0], index=index))
+    assert "timeline" not in save_model(model, tmp_path / "model.json")

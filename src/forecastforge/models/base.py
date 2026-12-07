@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import copy
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import numpy as np
 import pandas as pd
@@ -31,8 +31,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 __all__ = ["Forecaster", "validate_history"]
 
-#: ``infer_freq`` needs at least two stamps to answer anything.
-_MIN_INFER_STAMPS = 2
+#: Two intervals are the minimum evidence for an inferred calendar.
+_MIN_INFER_STAMPS = 3
 
 
 class Forecaster(ABC):
@@ -81,6 +81,10 @@ class Forecaster(ABC):
             features: Exogenous columns aligned to ``series.index``. Required
                 when :attr:`requires_features` is true; ignored otherwise.
 
+        An input rejected by history validation leaves any earlier fit intact.
+        Once the estimator starts refitting, a failure leaves it unfitted:
+        call ``fit`` successfully before predicting or saving it again.
+
         Returns:
             ``self``, so calls can be chained.
 
@@ -88,8 +92,13 @@ class Forecaster(ABC):
             DataValidationError: If the history violates the contract.
         """
         validate_history(series, features, requires_features=type(self).requires_features)
-        self._record_timeline(series.index)
+        # Subclasses may replace fitted state incrementally. Once a refit
+        # begins, the earlier state is no longer safe to predict or serialize.
+        self._fitted = False
+        self._train_last = None
+        self._train_freq = None
         self._fit(series, features)
+        self._record_timeline(series.index)
         self._fitted = True
         return self
 
@@ -113,28 +122,23 @@ class Forecaster(ABC):
     def _record_timeline(self, index: pd.Index[Any]) -> None:
         """Capture the forecast origin and cadence from a fit's index.
 
-        ``infer_freq`` needs at least two consecutive stamps and answers
-        ``None`` for irregular indexes; the future-behavior option returns
-        an offset object instead of a string and also silences pandas'
-        migration warning. When the cadence is not inferable the timeline
-        stays ``None`` — honest absence rather than a guessed cadence.
+        The registry stores an offset alias, not an arbitrary calendar.
+        Refuse to publish a timeline when the offset's parameters (such
+        as a custom holiday schedule) would be lost on restoration.
         """
         self._train_last = index[-1]
         self._train_freq = None
         if len(index) < _MIN_INFER_STAMPS:
             return
-        stamps = cast("pd.DatetimeIndex", index)  # validate_history checked this
-        try:
-            with pd.option_context("future.infer_freq_returns_offset", True):
-                inferred = pd.infer_freq(stamps)
-        except Exception:  # infer_freq raises on exotic index dtypes
-            inferred = None
-        if inferred is not None:
-            self._train_freq = (
-                cast("BaseOffset", inferred) if hasattr(inferred, "freqstr") else None
-            )
-            if self._train_freq is None:
-                self._train_last = None
+        stamps = pd.DatetimeIndex(index)
+        cadence = stamps.freq or pd.DatetimeIndex(stamps, freq="infer").freq
+        if cadence is not None:
+            try:
+                restored = pd.tseries.frequencies.to_offset(cadence.freqstr)
+            except ValueError:
+                return
+            if restored == cadence:
+                self._train_freq = cadence
 
     def predict(self) -> NDArray[np.float64]:
         """Return the next :attr:`horizon` values.

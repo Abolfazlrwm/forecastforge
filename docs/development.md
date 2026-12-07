@@ -170,6 +170,9 @@ environments. After changing `pyproject.toml`, refresh the lockfile with
 that executes `uv sync --locked --extra dev --extra models --extra viz` and
 the whole test suite on every push, so a dependency resolution that breaks a
 brand-new machine fails in CI instead of in a contributor's terminal.
+A separate Windows job installs the supported pandas 2.2 series and checks
+HTTP and CLI forecast dates and fitted-model round trips. It complements
+the locked and latest-version suites rather than replacing them.
 
 ## Planned Contents
 
