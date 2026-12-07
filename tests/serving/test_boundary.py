@@ -77,9 +77,29 @@ def test_irregular_cadence_falls_back_to_median_spacing() -> None:
     )
     assert response.status_code == 200
     body = response.json()
-    assert len(body["forecast"]) == 3
+    assert [pd.Timestamp(row["timestamp"]).day for row in body["forecast"]] == [21, 22, 23]
 
 
 def test_settings_reject_an_empty_header() -> None:
     with pytest.raises(ValueError, match="request_id_header"):
         ServingSettings(request_id_header="")
+
+
+@pytest.mark.parametrize(
+    ("offsets_us", "expected_us"),
+    [([0, 250], [500, 750]), ([0, 200, 600], [900, 1200]), ([0, 1, 3], [4, 5])],
+)
+def test_forecast_continues_the_observed_gap_at_wire_precision(
+    offsets_us: list[int], expected_us: list[int]
+) -> None:
+    origin = pd.Timestamp("2026-01-01", tz="UTC")
+    series = [
+        {"timestamp": (origin + pd.Timedelta(offset, unit="us")).isoformat(), "close": 1.0}
+        for offset in offsets_us
+    ]
+    client = TestClient(create_app(ServingSettings()))
+    response = client.post("/v1/forecast", json={"series": series, "model": "naive", "horizon": 2})
+    assert response.status_code == 200, response.text
+    assert [pd.Timestamp(row["timestamp"]) for row in response.json()["forecast"]] == [
+        origin + pd.Timedelta(offset, unit="us") for offset in expected_us
+    ]

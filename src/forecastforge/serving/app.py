@@ -107,7 +107,6 @@ _METRIC_HELP = {
 
 _STARTED_AT = time.monotonic()
 _MIN_CADENCE_ROWS = 2
-_SECONDS_PER_DAY = 86_400
 
 #: Route label keys keep the metrics series bounded: the raw path would
 #: create one series per distinct URL as histories differ per request.
@@ -737,6 +736,8 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
                 "send them in the 'features' field"
             )
         time_series = _forecast_payload(request, resolved)
+        index = time_series.index
+        future_index = _forecast_calendar(index, request.horizon)
         forecaster = _build_forecaster(request, spec)
         history = time_series.target_series
         started = time.perf_counter()
@@ -756,10 +757,6 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
             labels={"model": request.model},
             value=elapsed,
         )
-        index = time_series.index
-        future_index = pd.date_range(
-            start=index[-1], periods=request.horizon + 1, freq=_cadence(index)
-        )[1:]
         intervals: list[IntervalRow] | None = None
         if spec.supports_intervals:
             lower, upper = forecaster.predict_interval()
@@ -806,37 +803,24 @@ def create_app(settings: ServingSettings | None = None) -> FastAPI:
     return application
 
 
-def _cadence(index: pd.DatetimeIndex) -> str:
-    """Return the index cadence the forecast continues it with.
-
-    Raises:
-        DataValidationError: When the cadence cannot be inferred from at
-            least two consecutive stamps.
-    """
+def _forecast_calendar(index: pd.DatetimeIndex, horizon: int) -> pd.DatetimeIndex:
+    """Continue a regular calendar, or the median observed gap on the HTTP timeline."""
     if len(index) < _MIN_CADENCE_ROWS:
         raise DataValidationError(
             "the history carries a single row; the forecast cadence is ambiguous"
         )
-    # The future-behavior option returns an offset object instead of a
-    # string and, being set, also silences pandas' migration warning;
-    # ``freqstr`` gives the same string the old behavior returned.
-    with pd.option_context("future.infer_freq_returns_offset", True):
-        inferred = pd.infer_freq(index)
-    if inferred is None:
-        return _median_spacing(index)
-    return str(getattr(inferred, "freqstr", inferred))
-
-
-def _median_spacing(index: pd.DatetimeIndex) -> str:
-    """Fall back to the median spacing as a pandas offset string."""
-    deltas = (index[1:] - index[:-1]).to_numpy()
-    median = pd.Timedelta(np.median(deltas))
-    if median <= pd.Timedelta(0):
-        raise DataValidationError("history timestamps are not strictly increasing")
-    seconds = median.total_seconds()
-    if seconds % _SECONDS_PER_DAY == 0 and seconds >= _SECONDS_PER_DAY:
-        return f"{int(seconds // _SECONDS_PER_DAY)}D"
-    return f"{int(seconds * 1000)}ms"
+    try:
+        frequency = pd.DatetimeIndex(index, freq="infer").freq
+        if frequency is None:
+            # Two observations have one usable gap even though they do not
+            # establish a regular calendar. HTTP timestamps have microsecond
+            # precision; floor fractional microseconds only at that boundary.
+            deltas = (index[1:] - index[:-1]).to_numpy()
+            gap = pd.Timedelta(np.median(deltas)).as_unit("us")
+            frequency = pd.tseries.frequencies.to_offset(gap)
+        return pd.date_range(start=index[-1], periods=horizon + 1, freq=frequency)[1:]
+    except (ValueError, OverflowError) as error:
+        raise DataValidationError("the forecast horizon exceeds the timestamp range") from error
 
 
 def _interval_provenance(model: Forecaster) -> tuple[float | None, float | None]:
