@@ -184,7 +184,7 @@ jobs:
         # Pinned to an exact release: astral-sh/setup-uv publishes no floating
         # v10 major tag, so `@v10` cannot be resolved by the action loader.
         # Dependabot's github-actions group keeps this ref current.
-        uses: astral-sh/setup-uv@v10.4.1
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           # Without this, uv picks the runner's newest interpreter (3.14),
           # outside the supported/tested matrix — and the unraisable-warning
