@@ -19,7 +19,7 @@ adjusted history is detectable rather than silent.
 ## SPY
 
 MASE is scaled by the one-step naive error on each fold's training
-window, so 1.0 is exactly the naive forecast. The MASE column is the
+window. Compare with the held-out naive row, not 1.0. The MASE column is the
 mean ± standard deviation across that symbol's folds; MAE, RMSE,
 sMAPE, and directional accuracy are pooled over all folds.
 
@@ -38,7 +38,7 @@ sMAPE, and directional accuracy are pooled over all folds.
 ## QQQ
 
 MASE is scaled by the one-step naive error on each fold's training
-window, so 1.0 is exactly the naive forecast. The MASE column is the
+window. Compare with the held-out naive row, not 1.0. The MASE column is the
 mean ± standard deviation across that symbol's folds; MAE, RMSE,
 sMAPE, and directional accuracy are pooled over all folds.
 
@@ -57,7 +57,7 @@ sMAPE, and directional accuracy are pooled over all folds.
 ## GLD
 
 MASE is scaled by the one-step naive error on each fold's training
-window, so 1.0 is exactly the naive forecast. The MASE column is the
+window. Compare with the held-out naive row, not 1.0. The MASE column is the
 mean ± standard deviation across that symbol's folds; MAE, RMSE,
 sMAPE, and directional accuracy are pooled over all folds.
 

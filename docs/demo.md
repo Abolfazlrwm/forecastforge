@@ -100,7 +100,7 @@ Regenerate it with `make demo-data` and the same bytes come back.
   <div class="ff-drift" id="ff-drift"></div>
   <div class="ff-footnote">
     MASE is scaled by the one-step naive error of each fold's training window:
-    1.0 is exactly the naive forecast. PSI is the population stability index
+    1.0 matches that training scale. PSI is the population stability index
     over the log-return feature — the same stationary input the monitoring
     pipeline feeds it — between the initial training window and the last
     119 rows, in the monitoring module's own reading: below 0.1 stable,

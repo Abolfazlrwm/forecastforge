@@ -71,7 +71,7 @@ def test_a_series_with_no_out_of_sample_rows_is_rejected() -> None:
 
 
 def test_the_backtest_config_uses_a_one_step_scale() -> None:
-    # MASE of 1.0 has to mean "exactly naive", so the scale lag is fixed even
+    # Use one-step in-sample errors for scaling; the scale lag is fixed even
     # when the seasonal baseline uses a different period.
     config = _tiny(season=5)
     assert config.backtest_config.seasonal_period == 1
@@ -160,6 +160,7 @@ def test_the_verdict_names_the_honesty_rule(tiny_result: BenchmarkResult) -> Non
     # The threshold rule is stated so a reader can check the verdict themselves.
     assert "standard deviation below the naive mean" in text
     assert ("beats the naive forecast" in text) or ("No model beats" in text)
+    assert "the measured naive row" in text or "the held-out naive row" in text
 
 
 def test_save_report_writes_the_table_without_a_figure(tmp_path: Path) -> None:

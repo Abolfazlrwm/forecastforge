@@ -99,8 +99,8 @@ not agree on them:
 - **sMAPE** uses the `2|e| / (|y| + |ŷ|)` form. Its ceiling is 200%, not 100%.
   A zero denominator is defined as 0: the forecast was exactly right.
 - **MASE** is scaled by the naive error of *the fold's training window*, never
-  by anything from the test region. `m = 1` makes 1.0 mean "exactly the naive
-  forecast". A larger `m` scales by the seasonal naive error, and on a random
+  by anything from the test region. With `m = 1`, a score of 1.0 matches the training
+  scale, not necessarily the held-out naive forecast. A larger `m` scales by the seasonal naive error, and on a random
   walk that divides every score by roughly `sqrt(m)`, which makes the whole
   table look better without changing a single model.
 

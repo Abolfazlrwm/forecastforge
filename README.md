@@ -29,6 +29,12 @@
 > experiment tracking with a model registry, and a ten-command CLI — is
 > feature-complete and heavily tested. The API may still change before 1.0.
 
+**What to compare:** in the [saved SPY run](docs/assets/market_benchmark_results.md),
+the naive model itself has mean fold MASE 1.6905. A value of 1.0 is the
+training-window scale, not a guaranteed out-of-sample baseline. Compare models
+against the actual naive row on the same folds. The [leakage tests](tests/features/test_leakage.py)
+include a deliberately shifted feature to check that reading future values is detected.
+
 ## Install
 
 ForecastForge is on PyPI (Python 3.12+):

@@ -20,9 +20,9 @@ scored folds.
 | lightgbm | 1.145 ± 0.172 | 1.062 ± 0.335 | 1.340 ± 0.381 | 0.85 ± 0.10 | 49.3 ± 4.4 |
 
 Values are mean ± standard deviation across seeds. MASE is unit-free and
-scaled by the one-step naive error on each fold's training window, so 1.0
-is exactly the naive forecast: below 1 beats it, above 1 is worse than
-doing nothing.
+scaled by the one-step naive error on each fold's training window. A score
+of 1.0 matches that training scale. To compare held-out forecasts, use
+the measured naive row, which can differ from 1.0.
 
 A model is only described as better when its mean MASE is at least one
 naive standard deviation below the naive mean; anything closer is within

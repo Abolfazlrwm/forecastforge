@@ -136,7 +136,7 @@ class MarketBenchmarkConfig:
             step=self.step,
             gap=self.gap,
             # One-step scale on purpose, as in the synthetic benchmark: MASE
-            # of 1.0 means "exactly the naive forecast" everywhere.
+            # of 1.0 matches the in-sample scale, not a test-set guarantee.
             seasonal_period=1,
         )
 
@@ -367,7 +367,7 @@ def render_markdown(result: MarketBenchmarkResult) -> str:
                 f"## {symbol}",
                 "",
                 "MASE is scaled by the one-step naive error on each fold's training",
-                "window, so 1.0 is exactly the naive forecast. The MASE column is the",
+                "window. Compare with the held-out naive row, not 1.0. The MASE column is the",
                 "mean ± standard deviation across that symbol's folds; MAE, RMSE,",
                 "sMAPE, and directional accuracy are pooled over all folds.",
                 "",

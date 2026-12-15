@@ -30,7 +30,7 @@ class Naive(Forecaster):
 
     This is the "no change" model and the reference every other model is
     measured against. MASE is scaled by its one-step in-sample error, so a
-    MASE above 1 means the model is worse than doing nothing.
+    MASE above 1 means the error exceeds that in-sample scale.
     """
 
     name = "naive"
