@@ -89,7 +89,7 @@ def test_a_non_positive_season_is_rejected() -> None:
 
 
 def test_the_backtest_config_uses_a_one_step_scale() -> None:
-    # MASE of 1.0 has to mean "exactly naive", so the scale lag is fixed even
+    # Use one-step in-sample errors for scaling; the scale lag is fixed even
     # when the seasonal baseline uses a different period — same as synthetic.
     config = _tiny_config(season=5)
     assert config.backtest_config.seasonal_period == 1
@@ -256,6 +256,7 @@ def test_the_verdict_states_the_honesty_rule_and_its_caveat(
     text = render_markdown(tiny_result)
     assert "standard deviation below the naive mean" in text
     assert ("beats the naive forecast" in text) or ("No model beats" in text)
+    assert "the measured naive row" in text or "the held-out naive row" in text
     # The overlapping-folds caveat must travel with the verdict, because the
     # fold spread is a description here, not an independent error bar.
     assert "descriptive" in text

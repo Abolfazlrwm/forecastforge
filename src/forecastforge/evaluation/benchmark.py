@@ -96,8 +96,8 @@ class BenchmarkConfig:
         season: Period the seasonal naive baseline uses. Five business days is
             one week, the shortest calendar cycle in the data.
 
-    The MASE scale is always the one-step naive error, so 1.0 means "exactly
-    the naive forecast" and the table can be read without checking a footnote.
+    The MASE scale is the one-step naive error on the training window.
+    Compare forecasts on held-out data against the measured naive row.
     Scaling by a seasonal error instead would make the same scores look better
     by a factor of roughly ``sqrt(season)`` on a random walk, which is a
     presentation choice, not a finding.
@@ -357,9 +357,9 @@ def render_markdown(result: BenchmarkResult) -> str:
     footer = [
         "",
         "Values are mean ± standard deviation across seeds. MASE is unit-free and",
-        "scaled by the one-step naive error on each fold's training window, so 1.0",
-        "is exactly the naive forecast: below 1 beats it, above 1 is worse than",
-        "doing nothing.",
+        "scaled by the one-step naive error on each fold's training window. A score",
+        "of 1.0 matches that training scale. To compare held-out forecasts, use",
+        "the measured naive row, which can differ from 1.0.",
         "",
         "A model is only described as better when its mean MASE is at least one",
         "naive standard deviation below the naive mean; anything closer is within",
