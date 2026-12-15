@@ -58,6 +58,24 @@ def test_rmse_punishes_a_single_large_error_more_than_mae() -> None:
     assert rmse(actual, predicted) == pytest.approx(np.sqrt(100.0 / 3.0))
 
 
+@pytest.mark.parametrize("magnitude", [1e200, 1e-200])
+def test_rmse_stays_finite_for_representable_large_and_small_errors(magnitude: float) -> None:
+    with np.errstate(over="raise", under="raise", invalid="raise"):
+        score = rmse([magnitude, 0.0], [0.0, 0.0])
+    assert score == pytest.approx(magnitude / math.sqrt(2), abs=0.0, rel=1e-14)
+
+
+def test_rmse_handles_a_perfect_forecast_without_dividing_by_zero() -> None:
+    with np.errstate(all="raise"):
+        assert rmse([1e300, 0.0], [1e300, 0.0]) == 0.0
+
+
+def test_rmse_can_be_finite_even_if_one_difference_overflows() -> None:
+    with np.errstate(over="raise"):
+        score = rmse([1e308, 0.0, 0.0, 0.0], [-1e308, 0.0, 0.0, 0.0])
+    assert score == pytest.approx(1e308)
+
+
 # -- sMAPE -----------------------------------------------------------------
 
 
@@ -80,6 +98,13 @@ def test_smape_defines_the_all_zero_term_as_zero() -> None:
     # First pair is 0/0 -> 0 by convention; second is 2*10/30 = 2/3.
     # Mean of (0, 2/3) is 1/3 -> 33.333...%
     assert smape([0.0, 10.0], [0.0, 20.0]) == pytest.approx(100.0 / 3.0)
+
+
+def test_smape_is_scale_invariant_near_float_limits() -> None:
+    with np.errstate(over="raise", invalid="raise", divide="raise"):
+        assert smape([1e308], [-1e308]) == pytest.approx(200.0)
+        assert smape([1e308], [9e307]) == pytest.approx(smape([10.0], [9.0]))
+        assert smape([0.0, 1e308], [0.0, 0.0]) == pytest.approx(100.0)
 
 
 # -- MASE scale ------------------------------------------------------------

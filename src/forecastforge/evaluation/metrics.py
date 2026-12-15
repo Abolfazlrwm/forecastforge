@@ -133,7 +133,23 @@ def rmse(
         ``sqrt(mean((y_true - y_pred) ** 2))``.
     """
     actual, predicted = _paired(y_true, y_pred)
-    return float(np.sqrt(np.mean((actual - predicted) ** 2)))
+    # Square relative errors, not their raw magnitudes: even when the final
+    # RMSE is representable its intermediate squares may overflow or vanish.
+    with np.errstate(over="ignore"):
+        errors = actual - predicted
+    scale = float(np.max(np.abs(errors)))
+    if scale == 0.0:
+        return 0.0
+    with np.errstate(under="ignore"):
+        if np.isinf(scale):
+            # Opposite signs can overflow even the subtraction. Scale first.
+            scale = max(float(np.max(np.abs(actual))), float(np.max(np.abs(predicted))))
+            if np.isinf(scale):
+                return scale
+            relative = actual / scale - predicted / scale
+        else:
+            relative = errors / scale
+        return scale * float(np.sqrt(np.mean(relative**2)))
 
 
 def smape(
@@ -155,10 +171,18 @@ def smape(
         this convention.
     """
     actual, predicted = _paired(y_true, y_pred)
-    numerator = 2.0 * np.abs(actual - predicted)
-    denominator = np.abs(actual) + np.abs(predicted)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        terms = np.where(denominator == 0.0, 0.0, numerator / denominator)
+    # The ratio is invariant under a common positive scaling of each pair.
+    # Keep both subtraction and addition in range, including opposite signs.
+    scale = np.maximum(np.abs(actual), np.abs(predicted))
+    scale = np.where(scale == 0.0, 1.0, scale)
+    with np.errstate(under="ignore", invalid="ignore"):
+        left = actual / scale
+        right = predicted / scale
+        numerator = 2.0 * np.abs(left - right)
+        denominator = np.abs(left) + np.abs(right)
+        terms = np.divide(
+            numerator, denominator, out=np.zeros_like(numerator), where=denominator != 0
+        )
     return float(np.mean(terms) * 100.0)
 
 
