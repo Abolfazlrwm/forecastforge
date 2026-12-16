@@ -375,6 +375,16 @@ def test_from_dict_rejects_a_horizon_mismatch(
         ConformalForecaster.from_dict({"config": record["config"], "state": record["state"]})
 
 
+def test_restoring_bad_residuals_never_yields_inverted_bounds(
+    saved_wrapper: tuple[ConformalForecaster, Path],
+) -> None:
+    _original, path = saved_wrapper
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["state"]["scores"]["1"][0] = -1.0
+    with pytest.raises(DataValidationError, match="non-negative"):
+        ConformalForecaster.from_dict({"config": record["config"], "state": record["state"]})
+
+
 def test_from_dict_rejects_an_incomplete_score_map(
     saved_wrapper: tuple[ConformalForecaster, Path],
 ) -> None:

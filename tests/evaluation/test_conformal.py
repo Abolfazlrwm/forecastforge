@@ -9,6 +9,8 @@ ordering rather than re-deriving the same formula.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -394,3 +396,81 @@ def test_from_backtest_block_reads_folds_in_time_order(
     # quantile here (the block maximum dominates its members).
     split = ConformalCalibrator.from_backtest(result, "naive", level=0.8)
     assert split.half_width(1) <= calibrator.half_width(1)
+
+
+@pytest.mark.parametrize("block", [None, 2])
+@pytest.mark.parametrize(
+    ("bad", "reason"),
+    [
+        (np.array([-3.0, -2.0, -1.0, 0.0]), "non-negative"),
+        (np.array([[1.0], [2.0]]), "one-dimensional"),
+        (np.array(1.0), "one-dimensional"),
+    ],
+)
+def test_scores_must_be_vectors_of_absolute_residuals(
+    bad: np.ndarray, reason: str, block: int | None
+) -> None:
+    with pytest.raises(DataValidationError, match=reason):
+        ConformalCalibrator({1: bad}, level=0.5, block=block)
+
+
+@pytest.mark.parametrize("step", [True, 0, -1, 1.5])
+def test_a_step_cannot_alias_another_horizon(step: object) -> None:
+    scores = np.array([0.0, 1.0])
+    with pytest.raises(DataValidationError, match="positive integer"):
+        ConformalCalibrator({step: scores})
+    calibrator = ConformalCalibrator({np.int64(1): scores}, level=0.5)
+    with pytest.raises(DataValidationError, match="positive integer"):
+        calibrator.half_width(step)
+
+
+@pytest.mark.parametrize("block", [None, 2])
+def test_stored_scores_do_not_track_caller_mutations(block: int | None) -> None:
+    raw = np.array([3.0, 0.0, 2.0, 1.0])
+    calibrator = ConformalCalibrator({1: raw}, level=0.5, block=block)
+    stored = calibrator.scores[1].copy()
+    width = calibrator.half_width(1)
+    raw.fill(8.0)
+    np.testing.assert_array_equal(calibrator.scores[1], stored)
+    assert not calibrator.scores[1].flags.writeable
+    assert calibrator.half_width(np.int64(1)) == width
+
+
+@pytest.mark.parametrize("point", [np.nan, np.inf, -np.inf, np.finfo(float).max])
+def test_bounds_must_be_finite_even_if_the_inputs_overflow(point: float) -> None:
+    calibrator = ConformalCalibrator({1: np.array([np.finfo(float).max])}, level=0.5)
+    with pytest.raises(DataValidationError, match="finite"):
+        calibrator.bounds(np.array([point]))
+
+
+@pytest.mark.parametrize("block", [None, 2])
+@pytest.mark.parametrize("damage", ["duplicate", "foreign_fold", "missing_step", "missing_fold"])
+def test_backtest_requires_the_complete_forecast_grid(
+    synthetic_close: pd.Series, damage: str, block: int | None
+) -> None:
+    result = WalkForwardBacktester(BacktestConfig(horizon=2, initial_train=120, step=30)).run(
+        synthetic_close, {"naive": Naive(horizon=2)}
+    )
+    frame = result.predictions.copy()
+    if damage in {"duplicate", "foreign_fold"}:
+        # Keep counts equal: length alone cannot prove that folds are aligned.
+        frame.loc[0, "fold"] = 1 if damage == "duplicate" else 99
+    elif damage == "missing_step":
+        frame = frame[frame["horizon"] != 2]
+    else:
+        frame = frame[frame["fold"] != 0]
+    result = replace(result, predictions=frame)
+    with pytest.raises(DataValidationError, match=r"fold.*horizon"):
+        ConformalCalibrator.from_backtest(result, "naive", block=block)
+
+
+def test_row_order_and_other_models_do_not_change_blocks(synthetic_close: pd.Series) -> None:
+    result = WalkForwardBacktester(BacktestConfig(horizon=2, initial_train=120, step=30)).run(
+        synthetic_close, {"first": Naive(horizon=2), "second": Naive(horizon=2)}
+    )
+    before = ConformalCalibrator.from_backtest(result, "first", block=2, level=0.5)
+    result = replace(result, predictions=result.predictions.iloc[::-1])
+    after = ConformalCalibrator.from_backtest(result, "first", block=2, level=0.5)
+    for step in before.steps:
+        np.testing.assert_array_equal(after.scores[step], before.scores[step])
+        assert after.half_width(step) == before.half_width(step)
