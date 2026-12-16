@@ -110,10 +110,10 @@ fresh origins, both calibrators from one result — is pinned by a test:
 
 Three properties worth reading before choosing a `block`:
 
-- **Wider by construction.** A block maximum dominates its members, so the
-  bands grow — on the fixture about 23% wider on average (9% to 54% per
-  step) for the block length that restores coverage. That trade is the
-  point: the width is what buys the coverage back.
+- **Compare widths on your data.** On this fixture the block bands were
+  about 23% wider on average (9% to 54% per step). A block maximum dominates
+  its members, but dropping an incomplete block and changing the quantile
+  rank can change the comparison on another data set.
 - **The floor bites sooner.** With `m` blocks the attainable ceiling is
   `m/(m+1)`; 0.95 needs 19 complete block units — 57 calibration folds at
   `b=3`.
@@ -133,22 +133,37 @@ already ran — for example one that scored several models — build the
 calibrator from the result:
 
 ```python
-from forecastforge.evaluation import ConformalCalibrator, WalkForwardBacktester, BacktestConfig
-from forecastforge.models import Naive, SeasonalNaive, Drift
+from forecastforge.data import SyntheticConfig, SyntheticSource
+from forecastforge.evaluation import BacktestConfig, ConformalCalibrator, WalkForwardBacktester
+from forecastforge.models import Naive, SeasonalNaive
 
+series = SyntheticSource(SyntheticConfig(seed=3, length=600)).fetch(symbol="SPY").target_series
+models = {"naive": Naive(horizon=7), "seasonal": SeasonalNaive(season=7, horizon=7)}
 result = WalkForwardBacktester(BacktestConfig(horizon=7, initial_train=120, step=30)).run(
-    series, {"naive": Naive(horizon=7), "seasonal": SeasonalNaive(season=7, horizon=7)}
+    series, models
 )
-
 calibrator = ConformalCalibrator.from_backtest(result, "naive", level=0.9)
+point_forecast = models["naive"].clone().fit(series).predict()
 lower, upper = calibrator.bounds(point_forecast)
+assert (lower <= point_forecast).all() and (point_forecast <= upper).all()
 ```
 
-Any level is answered from the same stored scores — `half_width(step, level)`
-recomputes the quantile position, so comparing 80% and 95% widths costs
-nothing. `summary()` returns one row per horizon step; `interval_coverage`
-(from `forecastforge.evaluation.metrics`) scores a fresh interval against
-realized outcomes when ground truth arrives.
+The example has 16 folds and seven horizon steps per model. A selected model
+needs **exactly one prediction per fold and horizon step**. Reordering the
+rows is fine. Dropping a row and duplicating another is not, even if the
+counts still match. Check the model's rows against `result.fold_scales.index`
+and the horizon in `result.config` before calibrating an edited backtest.
+
+When passing residuals directly, use a positive integer key for each step
+and a one-dimensional array of finite, non-negative absolute errors. Each
+array is copied and made read-only. Reusing the original buffer cannot change
+later bounds or the fitted record. If the point or either bound is non-finite,
+`bounds` raises `DataValidationError` instead of returning an unusable range.
+
+`half_width(step, level)` reuses these scores, so there is no need to refit to
+compare two **attainable** levels. With only 16 folds, 90% is supported in
+split mode; 95% needs at least 19 folds. Use `summary()` for the widths and
+`interval_coverage` on **new** observations to evaluate the forecast.
 
 ## Scoring the intervals
 
@@ -179,8 +194,9 @@ And one diagnostic that reads the misses rather than averaging them:
 directions, because 80% coverage with every miss above the upper bound is a
 biased band, not a calibrated one.
 
-Scoring the calibrator's own bands against the outcomes they claimed is a
-three-liner per rule:
+The following example checks the arithmetic on the calibration folds. It is
+not an estimate of coverage on unseen data. It uses the `result` from the
+direct example above:
 
 ```python
 import numpy as np
@@ -264,8 +280,9 @@ fitted state — with two additions:
 
 - `state["inner"]` nests the inner model's own record (its identity, config,
   and fitted state), restorable through the shared model catalog;
-- `state["scores"]` maps each horizon step to the sorted absolute residuals
-  the calibrator stored, the arrays every interval is answered from.
+- `state["scores"]` maps each horizon step to its absolute residuals. Split
+  mode stores them sorted. Block mode preserves fold order so the same
+  consecutive blocks can be recovered when loading the model.
 
 ```python
 from forecastforge.registry import load_model, save_model
@@ -282,7 +299,7 @@ baselines are the intended inner models. And a tampered record is refused at
 load time: an unknown inner model, a horizon disagreement with the inner
 model, or a score map that does not cover every horizon step exactly once is
 rejected, and the calibrator's own validation re-runs on the restored scores
-(equal-length per step, finite).
+(equal-length vectors of finite, non-negative values).
 
 The digest discipline carries over unchanged: a given fitted state hashes to
 the same SHA-256 on every save, which is exactly what the registry pins.

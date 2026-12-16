@@ -136,14 +136,58 @@ def validate_level(level: float) -> float:
     return level
 
 
+def _step_id(value: object) -> int:
+    """Accept NumPy integer labels, never silently round a step or alias True to 1."""
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 1:
+        raise DataValidationError(f"horizon step must be a positive integer, got {value!r}")
+    return int(value)
+
+
+def _score_vector(values: NDArray[np.float64], step: int, *, ordered: bool) -> NDArray[np.float64]:
+    """Own a validated snapshot so a caller cannot invalidate cached block maxima."""
+    label = f"calibration scores for step {step}"
+    try:
+        scores = np.array(values, dtype="float64", copy=True)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise DataValidationError(f"{label} must be numeric") from error
+    if scores.ndim != 1:
+        raise DataValidationError(f"{label} must be one-dimensional")
+    if not np.isfinite(scores).all():
+        raise DataValidationError(f"{label} contain non-finite values")
+    if (scores < 0).any():
+        raise DataValidationError(f"{label} must be non-negative absolute residuals")
+    if not ordered:
+        scores.sort()
+    scores.setflags(write=False)
+    return scores
+
+
+def _check_grid(result: BacktestResult, frame: pd.DataFrame) -> None:
+    """Equal group lengths do not exclude a duplicated or substituted fold."""
+    folds = result.fold_scales.index
+    horizon = result.config.horizon
+    message = "expected one row per fold and horizon step for the selected model"
+    if not folds.is_unique or len(frame) != len(folds) * horizon:
+        raise DataValidationError(message)
+    for key in ("fold", "horizon"):
+        if not pd.api.types.is_integer_dtype(frame[key]) or frame[key].isna().any():
+            raise DataValidationError(message)
+    if (
+        not frame["fold"].isin(folds).all()
+        or not frame["horizon"].between(1, horizon).all()
+        or frame.duplicated(["fold", "horizon"]).any()
+    ):
+        raise DataValidationError(message)
+
+
 class ConformalCalibrator:
     """Per-horizon-step split-conformal half-widths from backtest residuals.
 
     Built with :meth:`from_backtest` from a
     :class:`~forecastforge.evaluation.backtest.BacktestResult`; the walk-forward
     folds are the calibration set, so nothing outside the audited evaluation
-    stack is trusted. Immutable by convention: the stored scores never change,
-    and every level is answered from the same scores.
+    stack is trusted. Each score array is a read-only copy, so reusing the
+    original input buffer cannot change the computation or a saved record.
 
     Args:
         scores: Absolute residuals keyed by one-based horizon step, in fold
@@ -172,7 +216,7 @@ class ConformalCalibrator:
 
     Raises:
         DataValidationError: If the score map is empty, ragged, or
-            carries non-finite values, the level is out of range, or
+            has invalid steps or residual vectors, the level is out of range, or
             ``block`` is not a valid block length for the score counts.
     """
 
@@ -191,7 +235,7 @@ class ConformalCalibrator:
 
         Raises:
             DataValidationError: If the score map is empty, ragged, or
-                carries non-finite values, the level is out of range, or
+                has invalid steps or residual vectors, the level is out of range, or
                 ``block`` leaves fewer than one complete block per step.
         """
         self.level = validate_level(level)
@@ -206,7 +250,11 @@ class ConformalCalibrator:
         self.block = block
         if not scores:
             raise DataValidationError("scores must contain at least one horizon step")
-        counts = {int(step): len(np.asarray(v)) for step, v in scores.items()}
+        self.scores: dict[int, NDArray[np.float64]] = {}
+        for raw_step, values in scores.items():
+            step = _step_id(raw_step)
+            self.scores[step] = _score_vector(values, step, ordered=block is not None)
+        counts = {step: len(arr) for step, arr in self.scores.items()}
         if len(set(counts.values())) != 1:
             raise DataValidationError(
                 f"every horizon step must carry the same number of calibration scores, got {counts}"
@@ -214,14 +262,6 @@ class ConformalCalibrator:
         self._n = next(iter(counts.values()))
         if self._n == 0:
             raise DataValidationError("every horizon step needs at least one score")
-        self.scores: dict[int, NDArray[np.float64]] = {}
-        for step, values in scores.items():
-            arr = np.asarray(values, dtype="float64")
-            if not np.isfinite(arr).all():
-                raise DataValidationError(
-                    f"calibration scores for step {step} contain non-finite values"
-                )
-            self.scores[int(step)] = np.sort(arr) if block is None else arr
         if block is not None:
             if self._n < block:
                 raise DataValidationError(
@@ -271,14 +311,16 @@ class ConformalCalibrator:
             raise DataValidationError(
                 f"model {model!r} is not in this result; available: {available}"
             )
+        _check_grid(result, subset)
         scores: dict[int, NDArray[np.float64]] = {}
-        for raw_step in sorted(subset["horizon"].unique()):
-            step = int(raw_step)  # numpy integer from the tidy frame -> plain int
-            group = subset[subset["horizon"] == raw_step].sort_values("fold")
-            scores[step] = np.abs(
-                group["y_true"].to_numpy(dtype="float64")
-                - group["y_pred"].to_numpy(dtype="float64")
-            )
+        for step in range(1, result.config.horizon + 1):
+            group = subset[subset["horizon"] == step].sort_values("fold")
+            # The constructor rejects non-finite residuals, including overflow.
+            with np.errstate(over="ignore", invalid="ignore"):
+                scores[step] = np.abs(
+                    group["y_true"].to_numpy(dtype="float64")
+                    - group["y_pred"].to_numpy(dtype="float64")
+                )
         return cls(scores, level=level, strict=strict, block=block)
 
     # -- core queries ------------------------------------------------------
@@ -347,13 +389,14 @@ class ConformalCalibrator:
             DataValidationError: If the step is unknown, or the level is
                 unattainable in strict mode.
         """
-        if int(step) not in self.scores:
+        step = _step_id(step)
+        if step not in self.scores:
             known = ", ".join(str(s) for s in self.steps)
             raise DataValidationError(f"step {step} is not calibrated; calibrated steps: {known}")
         chosen_level = self.level if level is None else validate_level(level)
         score, _k, _degraded = self._resolved(self._m, chosen_level)
         source = self._block_scores if self.block is not None else self.scores
-        return float(source[int(step)][int(score) - 1])
+        return float(source[step][int(score) - 1])
 
     def bounds(
         self,
@@ -372,7 +415,8 @@ class ConformalCalibrator:
 
         Raises:
             DataValidationError: If ``point`` does not match the calibrated
-                horizon, or the level is unattainable in strict mode.
+                horizon, a point or bound is non-finite, or the level is
+                unattainable in strict mode.
         """
         values = np.asarray(point, dtype="float64").reshape(-1)
         if values.shape[0] != len(self.steps):
@@ -385,7 +429,13 @@ class ConformalCalibrator:
             [self.half_width(step, chosen_level) for step in self.steps],
             dtype="float64",
         )
-        return values - widths, values + widths
+        if not np.isfinite(values).all():
+            raise DataValidationError("point forecast must be finite")
+        with np.errstate(over="ignore"):
+            lower, upper = values - widths, values + widths
+        if not np.isfinite(lower).all() or not np.isfinite(upper).all():
+            raise DataValidationError("interval bounds must be finite")
+        return lower, upper
 
     # -- reporting ---------------------------------------------------------
 
