@@ -26,7 +26,6 @@ import json
 import signal
 import sys
 import tempfile
-import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
@@ -144,17 +143,7 @@ def _future_index(index: pd.DatetimeIndex, horizon: int) -> pd.DatetimeIndex:
     Raises:
         DataValidationError: If no regular frequency can be established.
     """
-    # pandas 4 will return a BaseOffset from infer_freq instead of a string;
-    # both are accepted by pd.date_range. The transition warning is noise for
-    # this call site, and an outright error under the strict pytest filter,
-    # so it is scoped away for the duration of the call.
-    pandas4_warning = getattr(pd.errors, "Pandas4Warning", Warning)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", pandas4_warning)
-        try:
-            freq = index.freqstr or pd.infer_freq(index)
-        except ValueError:
-            freq = None
+    freq = index.freq or pd.DatetimeIndex(index, freq="infer").freq
     if freq is None:
         raise DataValidationError(
             "cannot infer a regular frequency from the series index; "

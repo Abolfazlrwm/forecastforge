@@ -183,9 +183,15 @@ registry surface is where intervals live.
 
 ## Validation and error mapping
 
-The request boundary is the same `TimeSeries` contract the CLI
-enforces: sorted `DatetimeIndex`, finite numeric values, a regular
-cadence. The error mapping is mechanical:
+The request needs sorted, unique timestamps and finite numeric values.
+The stateless route continues an inferred regular calendar when possible.
+For two observations it uses their single elapsed interval; for an irregular
+history it uses the median elapsed interval, rounded down to microsecond
+precision. A single observation cannot establish a cadence and returns 422.
+This fallback applies only to stateless HTTP forecasts: the CLI requires a
+regular calendar, and the registry does not invent one for a fitted artifact.
+
+The error mapping is mechanical:
 
 | Failure | HTTP status |
 | --- | --- |
