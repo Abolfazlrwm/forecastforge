@@ -55,7 +55,8 @@ def _bin_proportions(
     indices = np.digitize(values, interior_edges, right=False)
     counts = np.bincount(indices, minlength=interior_edges.size + 1).astype("float64")
     total = float(counts.sum())
-    return counts / total
+    proportions: NDArray[np.float64] = counts / total
+    return proportions
 
 
 def population_stability_index(
