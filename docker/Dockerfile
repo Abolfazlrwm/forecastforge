@@ -15,7 +15,8 @@
 # 0002) and its own compose service; experiment tracking remains a future
 # phase (see the README roadmap).
 
-FROM python:3.12-slim
+# Pinned by digest; Dependabot (docker ecosystem) proposes new digests.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 LABEL org.opencontainers.image.title="ForecastForge" \
     org.opencontainers.image.description="Offline time-series forecasting CLI: validate, generate, engineer features, backtest, forecast." \

@@ -38,24 +38,30 @@ jobs:
     name: Build the distribution
     # workflow_run fires for every Release completion; build only when the
     # release chain actually succeeded, or when dispatched by hand.
+    # Only a successful Release run that was started by a tag push in this
+    # repository may hand over; a workflow_run from any other event or from a
+    # fork never reaches the checkout below.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A workflow_run event fires with the default branch checked out;
-          # build the tag the Release run verified instead. A dispatched run
-          # resolves to the ref it was dispatched with.
-          ref: ${{ github.event.workflow_run.head_branch || github.ref }}
+          # build the exact commit the Release run verified (its immutable
+          # SHA, not the tag name, which could be moved in between). A
+          # dispatched run builds the commit it was dispatched on.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -75,7 +81,7 @@ jobs:
           /tmp/pypi-check/bin/forecastforge --version
 
       - name: Upload the distribution artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: distribution
           path: dist/
@@ -94,10 +100,10 @@ jobs:
       id-token: write
     steps:
       - name: Download the distribution artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: distribution
           path: dist/
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

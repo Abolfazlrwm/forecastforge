@@ -32,6 +32,18 @@ updates:
       github-actions:
         patterns: ["*"]
 
+  - package-ecosystem: "docker"
+    directories: ["/docker", "/docker/app"]
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    groups:
+      base-images:
+        patterns: ["*"]
+
   - package-ecosystem: "pre-commit"
     directory: "/"
     schedule:
