@@ -218,7 +218,8 @@ class LightGBMForecaster(Forecaster):
             [float(booster.predict(batch)[0]) for booster in self._boosters],
             dtype="float64",
         )
-        return last + changes
+        forecast: NDArray[np.float64] = last + changes
+        return forecast
 
     # -- internals --------------------------------------------------------
 
