@@ -637,8 +637,11 @@ def _mount_observability_routes(application: FastAPI) -> None:
             try:
                 registry_state["models"] = len(registry_service.list_models())
             except (ForecastForgeError, OSError) as error:
+                # The health route is unauthenticated: keep paths and OS error
+                # text in the server log and report only the failure class.
+                logger.warning("registry root is not readable: %s", error)
                 registry_state["models"] = None
-                registry_state["error"] = f"registry root is not readable: {error}"
+                registry_state["error"] = f"registry root is not readable ({type(error).__name__})"
         return {
             "status": "ok",
             "version": __version__,
