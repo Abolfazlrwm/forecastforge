@@ -236,6 +236,10 @@ filterwarnings = [
     # Ignore the family until opentelemetry retires the shim or fastapi
     # moves to the new module.
     "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
+    # NumPy 2.6 deprecates multi-letter requirement strings in numpy.require,
+    # and statsmodels' state-space models (ETS, ARIMA) still pass them.
+    # Scoped to statsmodels so our own code still fails on it.
+    "ignore:Passing several requirements as one string to numpy.require:DeprecationWarning:statsmodels",
 ]
 
 [tool.coverage.run]

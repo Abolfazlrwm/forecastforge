@@ -72,6 +72,18 @@ jobs:
       - name: Audit the installed dependency set
         # Exits non-zero when any installed version has a known advisory,
         # which is the desired behavior: the fix is a dependency bump.
+        #
+        # Two advisories have no fixed release yet and do not reach this code:
+        # - CVE-2026-137940 (Pillow <= 13.0.0): the bug is in ImageMath, which
+        #   ForecastForge never calls.
+        # - CVE-2026-92786 (LightGBM <= 4.7.0): crafted text model files.
+        #   Boosters are trained in memory and save_model refuses LightGBM,
+        #   so no model file is ever parsed.
+        # Drop each ignore once the upstream fix is released.
         run: |
           pip install pip-audit
-          pip-audit --progress-spinner off
+          pip-audit --progress-spinner off \
+            --ignore-vuln CVE-2026-137940 \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9 \
+            --ignore-vuln CVE-2026-92786 \
+            --ignore-vuln GHSA-fhjh-xqqj-cjf5
